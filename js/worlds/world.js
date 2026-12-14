@@ -140,6 +140,9 @@ export class World {
     this.caret = '';                          // the accent ink of the inscription being set
     this.fx = 1;                              // … and its effect's progress
     this.laidV = 0;                           // counted each time the words are laid out again
+    this.fallN = null;                        // plates from this one on are the next side's: no words of this one (Pilot)
+    this.fromAbove = false;                   // fallen into from the side before …
+    this.under = 1;                           // … and how strongly its first plate's words show (they fade before the climb)
     this.drawScale = 1;                       // the zoom the canvas was last drawn at, over the true one (see draw)
     this.quantize = true;                     // … in eighths of an octave while moving (off: always exact, for comparing)
     this._lettering = new Set();              // faces whose fonts have been asked for …
@@ -207,6 +210,20 @@ export class World {
   resized() { if (tallScreen() !== this._tall) { this._tall = !this._tall; this.relayout(); } }
 
   get N() { return this.def.plates.length; }
+
+  /** How many loops this side's words run before they would come round again. */
+  get chapters() { return 1 + (PROJECTS[this.project]?.deeper?.length || 0); }
+
+  /** Face i's plates as they would be on screen at plate-0 point c, scale s (for the fall into it, see Pilot). */
+  peek(i, c, s, pxPerUnit) {
+    const { T } = this.prelayout(i), P = this.defOf(i).plates, out = [];
+    for (let k = 0; k < T.length && out.length < MAX_LEVELS; k++) {
+      const t = T[k], sj = s / t.S, portal = P[t.id].portal;
+      out.push({ id: t.id, k, cx: (c[0] - t.O[0]) * t.S, cy: (c[1] - t.O[1]) * t.S, s: sj, portal });
+      if (portal[2] * sj * pxPerUnit < 0.75) break;
+    }
+    return out;
+  }
 
   // ── the chain ─────────────────────────────────────────────────────────────
 
@@ -427,6 +444,8 @@ export class World {
     const now = performance.now() / 1000, live = new Set();
     levels.forEach((L, j) => {
       const n0 = this.loops * this.N + L.k;
+      if (this.fallN != null && n0 >= this.fallN) return;
+      const under = this.fromAbove && n0 === 0 ? this.under : 1;
       live.add(n0);
       let shown = this.shown.get(n0);
       if (!shown) this.shown.set(n0, (shown = new Map()));
@@ -453,7 +472,7 @@ export class World {
         // early on, the usual 5–10 px (and READ_PX) once set, so the words at rest are as they were
         // (a plate seen through a portal shows its words a little later: a figure a few px tall there is a smudge on its art)
         const late = j > 0 ? 3 : 0;
-        const vis = smooth(3 + late + 2 * f, 6 + late + 4 * f, seen) * (1 - smooth(260, 460, seen));
+        const vis = smooth(3 + late + 2 * f, 6 + late + 4 * f, seen) * (1 - smooth(260, 460, seen)) * under;
         if (vis < 0.01) return;
         this._box(it, L.k);
         // arriving: the clock starts when it can be read, a beat after the words before it
@@ -791,7 +810,7 @@ export class World {
     const alpha = c.globalAlpha;
     // the atlas: a cell per letter, its advance plus room for overhang (script faces reach well past theirs)
     const px = it.size * k, M = this.SIZE, S = ATLAS, pad = Math.ceil(px * 1.6), ch2 = Math.ceil(px * 2.6);
-    const fast = this.moving && 2 * ch2 <= S;
+    const fast = (this.moving || vis) && 2 * ch2 <= S;          // (arriving words too: every frame redraws them)
     let A = null, ax = 0, ay = 0;
     const q = [];
     if (fast) {
@@ -1007,6 +1026,10 @@ function fragment(def) {
   // drawing them costs), uWf times the true size about the view's centre uWc, so it is read that much in; 1 at rest
   uniform vec2 uWc; uniform float uWf;
   vec2 wUv;
+  uniform sampler2D uNoise;      // the wash's still grain, baked once over the words' canvas (NOISE_BAKE)
+  // the fall into the next side: its plate (uNext, drawn pixel for pixel with this one) is inside the last portal
+  // from level uCross on, and washes out from it (uIris: centre and radius and soft edge in that plate's units)
+  uniform sampler2D uNext; uniform int uCross; uniform vec4 uIris; uniform vec3 uRim;
   out vec4 outColor;
   float gAge;                  // seconds since the plate being drawn came into view (plates may animate in by it)
   int gPlate;                  // which plate is being drawn (a world's text effect may differ by plate)
@@ -1112,6 +1135,15 @@ ${ids}
       bool inside = P.w > 0.0 ? (abs(d.x) < P.z * P.w && abs(d.y) < P.z) : length(d) < P.z;
       if (inside) lv = i; else break;
     }
+    float fallen = 0.0, rimG = 0.0;
+    if (uCross < ${MAX_LEVELS}) {
+      if (lv >= uCross) { outColor = texelFetch(uNext, ivec2(gl_FragCoord.xy), 0); return; }
+      vec3 C = uView[uCross];
+      vec2 q0 = C.xy + a / C.z;
+      float d = length(q0 - uIris.xy) + uIris.w * 1.6 * (noise3(vec3(q0 * C.z * 9.0, uTime * 0.6)) - 0.5);
+      fallen = 1.0 - smoothstep(uIris.z - uIris.w, uIris.z + uIris.w, d);
+      rimG = exp(-pow((d - uIris.z) / uIris.w, 2.0));
+    }
     vec3 V = uView[lv];
     vec2 q = V.xy + a / V.z;
     gAge = uAge[lv]; gPlate = uId[lv]; gDepth = uDepth[lv];
@@ -1147,9 +1179,9 @@ ${ids}
       float live = noise3(vec3(wq + WASH_WARP * ww, lt * 1.6 + 7.0));
       float roam = settle * (1.0 - near);
       // the blots' shape looked up through a slow warp, so its edge wanders instead of following them
-      vec2 wv = 0.6 * (vec2(noise3(vec3(P / 70.0, 1.3)), noise3(vec3(P / 70.0, 6.1))) - 0.5)   // (one octave: the warp is broad)
-              + roam * 0.6 * swell * ww;
-      float n1 = fbm3(vec3(P / 40.0, 3.1)) + roam * 0.5 * (live - 0.5), n2 = noise3(vec3(P / 9.0, 5.7));
+      vec4 still = textureLod(uNoise, wUv, 0.0);                             // (what does not move: looked up, not worked out)
+      vec2 wv = 0.6 * (still.zw - 0.5) + roam * 0.6 * swell * ww;
+      float n1 = still.x + roam * 0.5 * (live - 0.5), n2 = still.y;
       float h = mix(textureLod(uText, wUv + wv * 30.0 / uCanvas, 2.0).a, textureLod(uText, wUv + wv * 50.0 / uCanvas, 3.5).a, 0.5)
               + 0.16 * (n1 - 0.5) + 0.07 * (n2 - 0.5);
       float wash = smoothstep(0.05, 0.3, h);
@@ -1237,9 +1269,26 @@ ${ids}
     }
 #endif
     outColor = vec4(rgb * uBright + washC + txt * tc, 1.0 - rest);
+    if (uCross < ${MAX_LEVELS}) {
+      outColor = mix(outColor, texelFetch(uNext, ivec2(gl_FragCoord.xy), 0), fallen);
+      outColor.rgb += uRim * rimG;
+    }
   }
 `;
 }
+
+// the wash's noise that never moves, over the words' canvas: r its blotting, g its fine grain, ba its slow warp
+const NOISE = 1024;
+const NOISE_BAKE = /* glsl */ `
+  precision highp float; precision highp int;
+  uniform float uTime; uniform float uCanvas;
+  in vec2 vUv; out vec4 o;
+${SDF_GLSL}
+  void main() {
+    vec2 P = vUv * uCanvas;
+    o = vec4(fbm3(vec3(P / 40.0, 3.1)), noise3(vec3(P / 9.0, 5.7)), noise3(vec3(P / 70.0, 1.3)), noise3(vec3(P / 70.0, 6.1)));
+  }
+`;
 
 export class PlateRenderer {
   constructor(renderer, textTexture) {
@@ -1277,7 +1326,17 @@ export class PlateRenderer {
       uPal: { value: Array.from({ length: 4 }, () => new THREE.Color(1, 1, 1)) },
       uScreen: { value: 0 }, uH: { value: new THREE.Matrix3() },
       uWc: { value: new THREE.Vector2(0.5, 0.5) }, uWf: { value: 1 },
+      uNext: { value: null }, uCross: { value: MAX_LEVELS }, uIris: { value: new THREE.Vector4() }, uRim: { value: new THREE.Color(0, 0, 0) },
     };
+    // stand-ins while the next side is drawn (no words) and when there is no fall
+    const one = (data, type) => { const t = new THREE.DataTexture(data, 1, 1, THREE.RGBAFormat, type); t.needsUpdate = true; return t; };
+    this.noWords = one(new Uint8Array(4), THREE.UnsignedByteType);
+    this.noField = one(new Float32Array([1e4, 1, 0, 0]), THREE.FloatType);
+    this.uniforms.uNext.value = this.noWords;
+    this.noise = new THREE.WebGLRenderTarget(NOISE, NOISE, { minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, generateMipmaps: false, depthBuffer: false });
+    this.uniforms.uNoise = { value: this.noise.texture };
+    this.nextTarget = null;
+    this._last = '';                      // what the plate on screen was drawn from (see same)
 
     // the text field (see FIELD): two seed targets the flood ping-pongs between, and the field itself
     const exact = renderer.extensions.has('EXT_color_buffer_float');
@@ -1295,6 +1354,7 @@ export class PlateRenderer {
       seed: pass(FIELD_SEED, { uText: { value: textTexture }, uTexel: texel }),
       step: pass(FIELD_STEP, { uSeed: { value: null }, uStep: { value: 0 } }),
       out: pass(FIELD_OUT, { uSeed: { value: null }, uText: { value: textTexture }, uTexel: texel, uCanvas: canvas }),
+      noise: pass(NOISE_BAKE, { uTime: { value: 0 }, uCanvas: canvas }),
     };
     this.uniforms.uField = { value: this.field.texture };
     this.uniforms.uCanvas = canvas;
@@ -1364,6 +1424,9 @@ export class PlateRenderer {
     const r = this.renderer, saved = r.getRenderTarget();
     this._tiny = new THREE.WebGLRenderTarget(16, 16, { depthBuffer: false });
     this._field({ fonts: true });
+    this.quad.material = this.passes.noise;
+    r.setRenderTarget(this.noise);
+    r.render(this.scene, this.cam);
     r.initRenderTarget(this.target);
     r.setRenderTarget(saved);
   }
@@ -1395,6 +1458,7 @@ export class PlateRenderer {
    * at every quality step and the extra pixels go into drawing it more finely.
    */
   resize() {
+    this._last = '';
     const buf = this.renderer.getDrawingBufferSize(new THREE.Vector2());
     const fit = (h, k, cap) => Math.max(768, Math.min(cap, Math.round((1.45 * h * k) / 128) * 128));
     const screen = window.innerHeight * Math.min(Math.max(window.devicePixelRatio || 1, 1), 2);
@@ -1437,7 +1501,7 @@ export class PlateRenderer {
    * mipmaps to build. Further out (orbit, early in the approach) the face is small, and the square target and its
    * mipmaps are what keep the line work from shimmering, so that is drawn as before.
    */
-  render(world, levels, t, pointer, art = null, view = null) {
+  render(world, levels, t, pointer, art = null, view = null, fall = null) {
     const u = this.uniforms;
     let screen = false;
     if (view) {
@@ -1453,6 +1517,9 @@ export class PlateRenderer {
     this._t = t;
     u.uTime.value = t;
     u.uPointer.value.set(pointer.x, pointer.y);
+    const dest = screen ? this.screenTarget : this.target;
+    this._last = this._key(world, levels, view, fall);
+    this._next(fall, dest);
     // the art's pointer (Pilot._artPointer): wall units, its velocity and how present it is; and, for a world that
     // is driven by it (`pointer(q, id)`: 0–1 at plate point q of the plate in view), that drive summed over time
     if (art) {
@@ -1471,22 +1538,66 @@ export class PlateRenderer {
       u.uVN.value = B.length;
       B.forEach((b, i) => { u.uVBox.value[i].set(b[0], b[1], b[2], b[3]); u.uVId.value[i] = b[4]; });
     }
+    this._levels(levels, (L) => world.depth(L.k), (L) => world.loops + Math.floor(L.k / world.N), world.def);
+    const r = this.renderer, saved = r.getRenderTarget();
+    this._field(world.def);
+    this.quad.material = this._material(world.def);
+    r.setRenderTarget(dest);
+    r.render(this.scene, this.cam);
+    r.setRenderTarget(saved);
+  }
+
+  /** Would drawing now give what is already there, but for the slow drift of its own art? (main.js then draws it every other frame) */
+  same(world, levels, view, fall) { return this._last !== '' && this._last === this._key(world, levels, view, fall); }
+
+  _key(world, levels, view, fall) {
+    return `${world.project} ${world.loops} ${this.text.version} ${this.size} ${this.screenTarget.width} ${!!fall} `
+      + (view ? view.H.elements.map((e) => e.toPrecision(6)).join() : '')
+      + levels.map((L) => ` ${L.k} ${L.cx.toPrecision(7)} ${L.cy.toPrecision(7)} ${L.s.toPrecision(7)}`).join('');
+  }
+
+  /**
+   * The next side's plate, for the fall into it: drawn without its words into a target the size of the one this
+   * side is about to be drawn into, which then takes it pixel for pixel (see uCross). Sets the fall's uniforms.
+   */
+  _next(fall, dest) {
+    const u = this.uniforms;
+    u.uCross.value = MAX_LEVELS; u.uNext.value = this.noWords;
+    if (!fall) { this.nextTarget?.dispose(); this.nextTarget = null; return; }
+    let N = this.nextTarget;
+    if (!N || N.width !== dest.width || N.height !== dest.height) {
+      N?.dispose();
+      N = this.nextTarget = new THREE.WebGLRenderTarget(dest.width, dest.height, {
+        minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, generateMipmaps: false, depthBuffer: false,
+      });
+    }
+    const text = u.uText.value, field = u.uField.value;
+    u.uText.value = this.noWords; u.uField.value = this.noField;
+    u.uArt.value.set(0, 0, 0); u.uVN.value = 0;
+    this._levels(fall.levels, () => 0, () => 0, fall.def);
+    const r = this.renderer, saved = r.getRenderTarget();
+    this.quad.material = this._material(fall.def);
+    r.setRenderTarget(N);
+    r.render(this.scene, this.cam);
+    r.setRenderTarget(saved);
+    u.uText.value = text; u.uField.value = field;
+    u.uNext.value = N.texture; u.uCross.value = fall.cross;
+    u.uIris.value.set(...fall.iris);
+    u.uRim.value.set(fall.tint).multiplyScalar(0.55 * fall.glow);
+  }
+
+  _levels(levels, depth, loop, def) {
+    const u = this.uniforms;
     u.uLevels.value = levels.length;
     levels.forEach((L, i) => {
       u.uId.value[i] = L.id;
       u.uView.value[i].set(L.cx, L.cy, L.s);
       u.uPortal.value[i].set(L.portal[0], L.portal[1], L.portal[2], L.portal[3] || 0);
-      u.uDepth.value[i] = world.depth(L.k);
-      u.uLoop.value[i] = world.loops + Math.floor(L.k / world.N);
-      u.uAge.value[i] = L.age || 0;
+      u.uDepth.value[i] = depth(L);
+      u.uLoop.value[i] = loop(L);
+      u.uAge.value[i] = L.age ?? 10;
     });
-    const pal = world.def.palette || ['#202020', '#a0a0a0', '#ffffff', '#ffffff'];
+    const pal = def.palette || ['#202020', '#a0a0a0', '#ffffff', '#ffffff'];
     pal.forEach((hex, i) => u.uPal.value[i].set(hex).convertSRGBToLinear());
-    const r = this.renderer, saved = r.getRenderTarget();
-    this._field(world.def);
-    this.quad.material = this._material(world.def);
-    r.setRenderTarget(screen ? this.screenTarget : this.target);
-    r.render(this.scene, this.cam);
-    r.setRenderTarget(saved);
   }
 }

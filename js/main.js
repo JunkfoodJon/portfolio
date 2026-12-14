@@ -176,7 +176,7 @@ if (!crystal) {
   // a screen that refreshes faster than ~90 Hz (a 120 Hz phone or laptop) is drawn every other frame while nothing is
   // being touched or flown: the idle turn, the drift of the plates and the words arriving are as smooth at 60 fps, for
   // half the work and heat. Any input (for a second after it), a fly, a coast or Esc's rewind has every frame again
-  let rafLast = performance.now(), rafGap = 1000 / 60, skipped = false, inputAt = -1e9;
+  let rafLast = performance.now(), rafGap = 1000 / 60, skipped = false, inputAt = -1e9, held = false;
   for (const ev of ['pointerdown', 'pointermove', 'wheel', 'keydown', 'touchmove']) window.addEventListener(ev, () => { inputAt = performance.now(); }, { passive: true });
 
   const frame = (now) => {
@@ -203,8 +203,14 @@ if (!crystal) {
     faces.render(t, dt, facing, pilot.focused, pilot.emblemOn);
     if (pilot.worldOn && pilot.infoOn > 0.01) {
       plates.setMusic(score.level(), dt);
-      plates.render(world, pilot.levels, t, pilot.pointer, pilot.art, crystal.faceScreenMap());
-      crystal.setInfo(plates.texture, plates.screen);           // (drawn straight onto the screen, or into its square)
+      // untouched and unmoved, only the art's slow drift changes: then the plate is drawn every other frame
+      const view = crystal.faceScreenMap();
+      if (!busy && !world.animating && !held && plates.same(world, pilot.levels, view, pilot.fall)) held = true;
+      else {
+        held = false;
+        plates.render(world, pilot.levels, t, pilot.pointer, pilot.art, view, pilot.fall);
+        crystal.setInfo(plates.texture, plates.screen);         // (drawn straight onto the screen, or into its square)
+      }
     }
     crystal.render();
 

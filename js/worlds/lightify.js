@@ -376,6 +376,12 @@ float plate2(vec2 q, float g) {
   if (q.y > -0.46 && q.y < 0.26) {
     for (int k = 0; k < 14; k++) {
       float fk = float(k), z = fk / 13.0;
+      // a ridge that cannot reach this pixel is not worked out: its crest never stands above its envelope, and its
+      // line never reaches further above itself than its width over the steepest slope it can have
+      float env = exp(-q.x * q.x * (3.2 - 1.4 * z)) * 1.02, amp = (0.05 + 0.5 * z * z) * env;
+      float steep = amp * 3.9 / (0.075 + 0.06 * z) + 1.9;
+      float top = 0.06 - 0.42 * z + amp + 0.004 * z;
+      if (q.y - top > (w * (0.55 + 0.5 * z) + g) * sqrt(1.0 + steep * steep)) continue;
       vec2 h2 = lfRidgePair(q.x, fk, z);
       float y0 = h2.x, y1 = h2.y;
       float dy = (q.y - y0) / sqrt(1.0 + pow((y1 - y0) / 0.004, 2.0));

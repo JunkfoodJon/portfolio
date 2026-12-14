@@ -158,6 +158,11 @@ export class Pilot {
 
     this.paused = false;                 // the contact panel is open: no input reaches the crystal (see pause)
 
+    this.trail = [];                     // sides fallen out of, to climb back into (see _fallInto)
+    this.fell = false;                   // this side was fallen into: no lift on its first plate
+    this.fall = null;                    // the next side, while its plate shows in this one's last portal
+    this.wordsOut = 0;                   // 0 → 1 as a fallen-into side's words fade, before the climb back out of it
+
     this.introT = 0;
     this._introStart = null;
     this.introDur = 3.2;
@@ -254,6 +259,7 @@ export class Pilot {
 
   _lockFace(face) {
     if (face === this.face) return;
+    this.trail.length = 0; this.fell = false; this.fall = null; this.world.fallN = null; this.world.fromAbove = false;
     this.face = face;
     this.qFocus.copy(this.crystal.focusQuaternion(face));
     // the turn to it starts from the pose the crystal has now, over what is left of the approach (w0), so a
@@ -271,6 +277,71 @@ export class Pilot {
     this.anchor = null;
     this.onAnnounce(`${PROJECTS[face].name}. ${PROJECTS[face].tagline}`);
     this.onFace(face);
+  }
+
+  /** Take a face at once, with no turn: only where a face fills the screen, so that the change cannot be seen. */
+  _take(face) {
+    this.face = face;
+    this.qFocus.copy(this.crystal.focusQuaternion(face));
+    this.qBase.copy(this.qFocus); this.qAim.copy(this.qFocus); this.w0 = 0;
+    this.crystal.quaternion.copy(this.qFocus);
+    this.crystal.snapFocus(face);
+    this.wall.setProject(-1); this.world.setProject(face);
+    this.loops = 0; this.world.loops = 0; this.plateK = -1; this.uv = { x: 0, y: 0 }; this.uT = null; this.wantD = null;
+    this._drawn.project = -2;
+    this.onAnnounce(`${PROJECTS[face].name}. ${PROJECTS[face].tagline}`);
+    this.onFace(face);
+  }
+
+  /** The plates from k0 to k1 have been in view all along (the other side of the fall showed them): no arriving anew. */
+  _seen(k0, k1) { for (let n = k0; n <= k1; n++) this.world.seenAt.set(n, performance.now() / 1000 - 10); }
+
+  /**
+   * Past the last chapter's last plate is the next side's first: the same move a loop's wrap makes, into the
+   * next face. (at, s: the view here; in the next side's terms it is the plate-0 point q at scale s1.)
+   */
+  _fallInto(next, at, s) {
+    const w = this.world, O = [...w.loopO], S = w.loopS, shift = Math.log2(S) / OCT;
+    const from = { face: this.face, loops: this.loops, S, O, lastS: w.homeS(w.N - 1) };
+    const q = [(at[0] - O[0]) * S, (at[1] - O[1]) * S], s1 = s / S;
+    this.D -= shift; this.Dt -= shift;
+    this._take(next);
+    this.trail.push(from); this.fell = true; w.fromAbove = true; w.fallN = null;
+    this._seen(0, 2);
+    const c = w.center(s1);
+    this.u = { x: (q[0] - c[0]) * s1, y: (q[1] - c[1]) * s1 }; this._uSeen = { ...this.u };
+    const A = this.anchor;
+    if (A) { A.wx = (A.wx - O[0]) * S; A.wy = (A.wy - O[1]) * S; if (A.sA) A.sA /= S; }
+  }
+
+  /** Back out of a side fallen into, up into the one before: the fall in reverse. (at: in plate-0 terms here.) */
+  _climb(at, s) {
+    const w = this.world, from = this.trail.pop(), { S, O } = from, sA = s * S;
+    const view = [O[0] + at[0] / S, O[1] + at[1] / S], shift = Math.log2(S) / OCT;
+    this.D += shift; this.Dt += shift;
+    this._take(from.face);
+    this.loops = from.loops; w.loops = from.loops; this.fell = true; w.fromAbove = this.trail.length > 0;
+    this._seen(from.loops * w.N, from.loops * w.N + w.N + 2);
+    const c = w.center(sA);
+    this.u = { x: (view[0] - c[0]) * sA, y: (view[1] - c[1]) * sA }; this._uSeen = { ...this.u };
+    const A = this.anchor;
+    if (A) { A.wx = O[0] + A.wx / S; A.wy = O[1] + A.wy / S; if (A.sA) A.sA *= S; }
+  }
+
+  /** What the last portal shows while the fall is in sight: the next side's plates, and how far it has washed out. */
+  _fallView(next, boundary, hd) {
+    const w = this.world, N = w.N;
+    const cross = this.levels.findIndex((L) => this.loops * N + L.k >= boundary);
+    if (cross < 0) return null;
+    const V = this.levels[cross], [mx, my, mr] = w.def.plates[0].medal;
+    // 0 while the portal is small, 1 as the next side's first plate is reached: by then it covers the screen
+    const f = Math.min(1, Math.max(0, Math.log(V.s / 0.3) / Math.log(1 / 0.3)));
+    const soft = (0.004 + 0.09 * f) / V.s;
+    const cover = Math.hypot(V.cx - mx, V.cy - my) + hd.d / V.s + 2.5 * soft;
+    return {
+      cross, def: w.defOf(next), levels: w.peek(next, [V.cx, V.cy], V.s, this.plates.pxPerUnit),
+      iris: [mx, my, mr + Math.max(0, cover - mr) * f * f, soft], glow: Math.sin(Math.PI * f), tint: PROJECTS[next].tint,
+    };
   }
 
   /** Aim the spring at a depth (and, optionally, a wall view); `done` fires once it has settled. */
@@ -382,6 +453,12 @@ export class Pilot {
   _worldOut() {
     const w = this.world, s = sFromD(this.D), k = w.index(s);
     this.uT = { x: 0, y: 0 };
+    const above = this.trail[this.trail.length - 1];
+    if (above && this.loops === 0 && k === 0 && s <= w.homeS(0) * 1.06) {      // (fallen into: back up where it came from)
+      this.goal = null; this.leaving = false; this.smoothT = T_NODE * 2.2;
+      this.Dt = D_CLOSE + Math.log2(above.lastS / above.S) / OCT;
+      return;
+    }
     if (this.D < D_CLOSE - 0.05 && this.loops === 0) { this._goto(0, { smooth: T_LEAVE }); return; }
     if (s > w.homeS(k) * 1.06) { this._goto(dFromS(w.homeS(k)), { smooth: T_NODE * 1.6 }); return; }
     if (k > 0) { this._goto(dFromS(w.homeS(k - 1)), { smooth: T_NODE * 2.2 }); return; }
@@ -403,6 +480,7 @@ export class Pilot {
   back() {
     this.freeU = false;
     if (!(this.worldOn && this.face >= 0)) { this.out(); return; }
+    this.trail.length = 0; this.world.fromAbove = false;      // (the easy way out: to this side's whole face)
     if (this.loops === 0 && this.D <= 1.03) { this._goto(0, { smooth: T_LEAVE }); return; }
     const w = this.world, shift = Math.log2(w.loopS) / OCT;
     const from = this.D + this.loops * shift;                          // the absolute depth
@@ -493,6 +571,7 @@ export class Pilot {
     } else if (this.D <= 0.002 && this.face >= 0 && !this.goal) {
       this.face = -1; this.wall.setProject(-1); this.world.setProject(-1);
       this.worldOn = false; this.loops = 0;
+      this.trail.length = 0; this.fell = false; this.fall = null; this.world.fallN = null; this.world.fromAbove = false;
       this.onAnnounce('');
       this.onFace(-1);
     }
@@ -596,7 +675,7 @@ export class Pilot {
    * function of depth alone, so however fast the zoom, the view only ever closes in, never doubles back.
    */
   _lift(s, hd) {
-    if (this.loops > 0) return 0;
+    if (this.loops > 0 || this.fell) return 0;
     const w = this.world, P = w.def.plates[0].portal;
     const lift = Math.max(0, P[1] + P[2] + 0.22 - hd.y);
     if (lift === 0) return 0;
@@ -650,6 +729,13 @@ export class Pilot {
       const f = 0.85 * (1 - Math.pow(Math.min(1, (A.sA || s) / s), 0.5));
       this.u.x = A.u0.x + (A.ax - A.u0.x) * f; this.u.y = A.u0.y + (A.ay - A.u0.y) * f;
     };
+    // back out of a side fallen into: its first plate's words fade (the side above shows that plate without them),
+    // then the view slips just under the whole face, where the climb is made
+    const up = this.trail.length && this.loops === 0 && !this.leaving && !this.rewind
+      && this.Dt < D_CLOSE - 0.004 && this.D < D_CLOSE + 0.02;
+    this.wordsOut = Math.min(1, Math.max(0, this.wordsOut + (up ? dt : -dt) / 0.25));
+    if (up && this.wordsOut < 1 && this.D < D_CLOSE) { this.D = D_CLOSE; this.Dv = 0; s = 1; }
+    w.under = 1 - this.wordsOut;
     pin();
     // while the zoom moves, the hand's offset is drawn toward keeping the next portal near the middle
     // of the screen, only as fast as the zoom itself goes, so it can never jump; at rest it is free
@@ -691,7 +777,18 @@ export class Pilot {
       if (this.anchor.sA) this.anchor.sA *= k;
     };
     const O = w.loopO, S = w.loopS;
-    if (s >= w.homeS(w.N) && w.covers(w.N, at(), s, hd, 0.97)) {
+    // after a side's last chapter comes the next side (once that one is compiled and lettered); else it loops on
+    const next = (this.face + 1) % PROJECTS.length, last = (this.loops + 1) % w.chapters === 0;
+    if (last) w.loadFonts(next);
+    const canFall = w.has(next) && this.ready(next);
+    if (canFall && last && s >= w.homeS(w.N) * 0.999) {
+      this._fallInto(next, at(), s);
+      s = sFromD(this.D);
+    } else if (up && this.wordsOut >= 1 && this.D < D_CLOSE - 0.004) {
+      this._climb(at(), Math.pow(2, (this.D - D_CLOSE) * OCT));
+      this.wordsOut = 0; w.under = 1;
+      s = sFromD(this.D);
+    } else if (s >= w.homeS(w.N) && w.covers(w.N, at(), s, hd, 0.97)) {
       this.D -= shift; this.Dt -= shift; this.loops++;
       s = sFromD(this.D);
       moveAnchor((x, y) => [(x - O[0]) * S, (y - O[1]) * S], 1 / S);
@@ -712,10 +809,21 @@ export class Pilot {
     w.approach = Math.min(1, this.D);                    // the first plate's text effects play by the approach
     this.levels = w.computeLevels(c, s, hd, this.plates.pxPerUnit);
 
+    // the fall in sight: its boundary is the plate after the last chapter's last
+    const after = (this.face + 1) % PROJECTS.length, C = w.chapters;
+    const boundary = (Math.floor(this.loops / C) + 1) * C * w.N;
+    this.fall = w.has(after) && this.ready(after) ? this._fallView(after, boundary, hd) : null;
+    w.fallN = this.fall ? boundary : null;
+    // how far into this side the visitor has been, for the crystal to keep
+    if (this.D >= D_CLOSE) this.crystal.remember(this.face, (this.loops * w.N + w.index(s) + 1) / w.N);
+
     const k = this.D >= D_CLOSE - 0.02 ? w.index(s) % w.N : -1;
     if (k !== this.plateK) {
       this.plateK = k;
-      if (k >= 0 && (k > 0 || this.loops > 0)) this.onAnnounce(w.announce(k));
+      if (k >= 0 && (k > 0 || this.loops > 0)) {
+        this.onAnnounce(w.announce(k));
+        if (this.touch) navigator.vibrate?.(12);                // a tick as each plate is reached, where a phone can
+      }
     }
   }
 
@@ -725,10 +833,10 @@ export class Pilot {
     if (this.worldOn) {
       // (words still arriving — typing, counting — redraw every frame until they have; drawn roughly while
       // the view moved, once more when it rests)
-      if (this.world.animating || this.world.rough || d.project !== this.face || d.laid !== this.world.laidV || d.approach !== this.world.approach || d.map !== this.map.v || Math.abs(d.s / v.s - 1) > 1e-5 || Math.abs(d.px - v.px) * v.s > 1e-5 || Math.abs(d.py - v.py) * v.s > 1e-5) {
+      if (this.world.animating || this.world.rough || d.project !== this.face || d.laid !== this.world.laidV || d.approach !== this.world.approach || d.fallN !== this.world.fallN || d.under !== this.world.under || d.map !== this.map.v || Math.abs(d.s / v.s - 1) > 1e-5 || Math.abs(d.px - v.px) * v.s > 1e-5 || Math.abs(d.py - v.py) * v.s > 1e-5) {
         this.world.draw(this.levels);
         this.texture.needsUpdate = true;
-        d.s = v.s; d.px = v.px; d.py = v.py; d.project = this.face; d.approach = this.world.approach; d.map = this.map.v; d.laid = this.world.laidV;
+        d.s = v.s; d.px = v.px; d.py = v.py; d.project = this.face; d.approach = this.world.approach; d.fallN = this.world.fallN; d.under = this.world.under; d.map = this.map.v; d.laid = this.world.laidV;
       }
       return;
     }

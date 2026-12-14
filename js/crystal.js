@@ -19,6 +19,7 @@
 
 import * as THREE from 'three';
 import { Post } from './post.js';
+import { PROJECTS } from './content.js';
 
 export const R           = 2.0;
 export const OCTA_Y      = 0.05;
@@ -53,6 +54,15 @@ const FACES = [[0, 2, 4], [0, 4, 3], [0, 3, 5], [0, 5, 2], [1, 2, 5], [1, 5, 3],
 const FACE_UV = [[0.02, 0.085], [0.98, 0.085], [0.5, 0.916]];
 const UV_C = [0.5, (0.085 * 2 + 0.916) / 3];                   // the incircle's centre in uv
 const BARY = [[1, 0, 0], [0, 1, 0], [0, 0, 1]];
+// how far into each side this visitor has been (0–1), kept on their own machine
+const MEMORY_KEY = 'eight-faces.seen';
+function recall() {
+  try {
+    const m = JSON.parse(localStorage.getItem(MEMORY_KEY));
+    if (Array.isArray(m)) return PROJECTS.map((_, i) => Math.min(1, Math.max(0, Number(m[i]) || 0)));
+  } catch { /* storage closed to the page, or not ours */ }
+  return PROJECTS.map(() => 0);
+}
 
 // ─── shaders ────────────────────────────────────────────────────────────────
 
@@ -81,6 +91,7 @@ const FACE_FRAG = /* glsl */ `
   uniform float uMasked;       // the info texture is a plate, whose alpha masks its resting words out of the glow
   uniform float uWait;        // a side still being prepared, held at: the face breathes with light, as the loader's did
   uniform float uScreen;      // the info texture is the plate drawn straight onto the screen: read a pixel for a pixel
+  uniform vec3 uTint; uniform float uMem;   // the side's own colour, as far as the visitor has been into it
   varying vec2 vUv; varying vec3 vBary; varying vec3 vN; varying vec3 vView;
 
   void main() {
@@ -107,6 +118,10 @@ const FACE_FRAG = /* glsl */ `
              + vec3(rim) * (0.30 + 0.6 * max(uHover * 0.8, uFocus))
              + vec3(0.16 * uWait * (0.55 + 0.45 * sin(uTime * 1.9635)) * (0.4 + 0.6 * haze));   // (the loader's 3.2 s breath)
 
+    // a side that has been explored keeps a little of its colour in the glass, gone by the time it is read
+    // (the white glass is tinted, not added to: light laid over white stays white)
+    col *= mix(vec3(1.0), 0.3 + 0.7 * uTint, uMem * 0.6 * (1.0 - reveal));
+
     col *= uIntro * mix(1.0, 0.1, uDim * (1.0 - uFocus)) * (1.0 - uHide);
 
     if (uBack > 0.5) { gl_FragColor = vec4(col * 0.22, 1.0); return; }
@@ -126,6 +141,9 @@ const BORDER_VERT = /* glsl */ `
   attribute vec3 aOther; attribute float aSide; attribute float aEnd;
   uniform float uHover[8]; uniform float uFocus; uniform float uDim; uniform float uTime; uniform float uIntro;
   uniform float uGrow; uniform vec3 uCen; uniform float uHide; uniform float uWait;
+  attribute float aFaceB;      // the face across this edge
+  uniform vec3 uTint[8]; uniform float uMem[8];
+  varying vec3 vCol;
   uniform float uWidth;        // buffer pixels per screen pixel: a line is one buffer pixel wide, so it is that much brighter
   uniform vec2 uRes;           // the drawing buffer, in pixels
   uniform float uLine;         // a line's width, in buffer pixels
@@ -139,6 +157,12 @@ const BORDER_VERT = /* glsl */ `
     lvl *= mix(1.0, 0.25, uDim * (1.0 - foc)) * (1.0 - uHide * (1.0 - foc));
     lvl *= 1.0 + foc * uWait * (0.5 + 0.5 * sin(uTime * 1.9635));
     vLvl = lvl * uIntro * uWidth;
+    // an explored side's colour creeps along its edges from the corners, the further the longer the visitor has been in
+    float mid = 1.0 - 2.0 * abs(fract(aAlong * 3.0 + 0.0001) - 0.5);          // 0 at a corner, 1 mid-edge
+    float ma = uMem[f], mb = uMem[int(aFaceB + 0.5)];
+    float ka = ma * (1.0 - smoothstep(ma, ma + 0.25, mid)), kb = mb * (1.0 - smoothstep(mb, mb + 0.25, mid));
+    vec3 tone = (uTint[f] * ka + uTint[int(aFaceB + 0.5)] * kb) / max(ka + kb, 1e-4);
+    vCol = mix(vec3(1.0), tone * tone * 1.1, max(ka, kb));
     vec3 p = foc > 0.5 ? uCen + uGrow * (position - uCen) : position;    // the focused face's border grows with it
     // the crystal is convex, so there is no depth buffer: an edge shows while either face that meets on it is
     // turned toward the camera, and is behind the crystal once both are turned away (as a depth test would have it)
@@ -153,8 +177,8 @@ const BORDER_VERT = /* glsl */ `
     gl_Position = c;
   }
 `;
-const BORDER_FRAG = /* glsl */ `precision highp float; uniform float uLine; varying float vLvl; varying float vD;
-  void main() { gl_FragColor = vec4(vec3(vLvl * clamp(0.5 * (uLine + 1.0) - abs(vD), 0.0, 1.0)), 1.0); }`;
+const BORDER_FRAG = /* glsl */ `precision highp float; uniform float uLine; varying float vLvl; varying float vD; varying vec3 vCol;
+  void main() { gl_FragColor = vec4(vCol * (vLvl * clamp(0.5 * (uLine + 1.0) - abs(vD), 0.0, 1.0)), 1.0); }`;
 
 /** The 8 unknowns of a projective map from its 8 equations (Gaussian elimination, partial pivoting). */
 function solve8(A, b) {
@@ -187,6 +211,10 @@ export class Crystal {
     this.focus = { face: -1, depth: 0, emblem: 1, info: 0, grow: 1, hide: 0 };
     this._focusAmt = new Float32Array(8);
     this.waitFace = -1; this.waiting = false; this.waitAmt = 0;
+    this.memory = recall();
+    this._memShown = this.memory.slice();
+    // (a side's tint at full brightness: a dim one would not show against the white)
+    this.tints = PROJECTS.map((p) => { const c = new THREE.Color(p.tint); return c.multiplyScalar(1 / Math.max(c.r, c.g, c.b, 1e-3)); });
 
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: false, alpha: false, powerPreference: 'high-performance' });
     this.renderer.setPixelRatio(this.pixelRatio);
@@ -225,7 +253,7 @@ export class Crystal {
       uHover: { value: 0 }, uFocus: { value: 0 }, uDim: { value: 0 }, uIntro: { value: 0 }, uTime: { value: 0 },
       uBack: { value: 0 }, uReveal: { value: 0 }, uEmblem: { value: 1 }, uInfoOn: { value: 0 },
       uGrow: { value: 1 }, uHide: { value: 0 }, uInfoMap: { value: new THREE.Vector3(0, 0, 1) }, uWait: { value: 0 }, uMasked: { value: 0 },
-      uScreen: { value: 0 },
+      uScreen: { value: 0 }, uTint: { value: new THREE.Color() }, uMem: { value: 0 },
     });
     this.cens = FACES.map((tri) => tri.reduce((c, v) => c.add(new THREE.Vector3(...VERTS[v])), new THREE.Vector3()).multiplyScalar(1 / 3));
     this.frontMats = []; this.backMats = [];
@@ -239,6 +267,7 @@ export class Crystal {
       const b = new THREE.ShaderMaterial({ vertexShader: FACE_VERT, fragmentShader: FACE_FRAG, uniforms: { ...U(), uCen: { value: this.cens[i] } }, transparent: true, depthWrite: false, side: THREE.BackSide, blending: THREE.AdditiveBlending });
       b.uniforms.uBack.value = 1;
       this.backMats.push(b);
+      for (const m of [this.frontMats[i], b]) m.uniforms.uTint.value.copy(this.tints[i]);
     }
 
     this.group = new THREE.Group();
@@ -248,7 +277,7 @@ export class Crystal {
     this.group.add(this.back, this.mesh);
 
     // borders: one draw call, light chases the edges
-    const bp = [], other = [], side = [], end = [], along = [], bf = [], n1 = [], n2 = [], index = [];
+    const bp = [], other = [], side = [], end = [], along = [], bf = [], bg2 = [], n1 = [], n2 = [], index = [];
     const PIECES = 48;
     const unit = FACES.map((_, f) => this._localNormal(f, new THREE.Vector3()));
     FACES.forEach((tri, f) => {
@@ -264,7 +293,7 @@ export class Crystal {
           for (const [at, to, s, u] of [[p0, p1, 1, s0], [p1, p0, -1, s1]]) {   // each end, a corner either side
             for (const sd of [-1, 1]) {
               bp.push(...at.toArray()); other.push(...to.toArray()); side.push(sd); end.push(s);
-              along.push((e + u) / 3); bf.push(f); n1.push(...unit[f].toArray()); n2.push(...unit[g].toArray());
+              along.push((e + u) / 3); bf.push(f); bg2.push(g); n1.push(...unit[f].toArray()); n2.push(...unit[g].toArray());
             }
           }
           index.push(k, k + 1, k + 2, k + 1, k + 3, k + 2);
@@ -275,6 +304,7 @@ export class Crystal {
     bg.setAttribute('position', new THREE.Float32BufferAttribute(bp, 3));
     bg.setAttribute('aAlong', new THREE.Float32BufferAttribute(along, 1));
     bg.setAttribute('aFace', new THREE.Float32BufferAttribute(bf, 1));
+    bg.setAttribute('aFaceB', new THREE.Float32BufferAttribute(bg2, 1));
     bg.setAttribute('aN1', new THREE.Float32BufferAttribute(n1, 3));
     bg.setAttribute('aN2', new THREE.Float32BufferAttribute(n2, 3));
     bg.setAttribute('aOther', new THREE.Float32BufferAttribute(other, 3));
@@ -287,6 +317,7 @@ export class Crystal {
         uHover: { value: Array.from(this.hoverAmt) }, uFocus: { value: -1 }, uDim: { value: 0 }, uTime: { value: 0 }, uIntro: { value: 0 },
         uGrow: { value: 1 }, uCen: { value: new THREE.Vector3() }, uHide: { value: 0 }, uWidth: { value: 1 }, uWait: { value: 0 },
         uRes: { value: new THREE.Vector2(1, 1) }, uLine: { value: 1 },
+        uTint: { value: this.tints }, uMem: { value: this._memShown.slice() },
       },
       transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
     });
@@ -305,6 +336,16 @@ export class Crystal {
   get quaternion() { return this.group.quaternion; }
 
   setHover(i) { this.hover = i; }
+  /** Face i is the one in focus from now on, with no easing in (Pilot's fall, where the change must not show). */
+  snapFocus(i) { this._focusAmt.fill(0); this._focusAmt[i] = 1; }
+
+  /** The visitor has been m (0–1) of the way into side i: kept, and shown in the crystal's colour. */
+  remember(i, m) {
+    const v = Math.min(1, m);
+    if (i < 0 || !(v > this.memory[i])) return;
+    this.memory[i] = v;
+    try { localStorage.setItem(MEMORY_KEY, JSON.stringify(this.memory)); } catch { /* not kept: still shown */ }
+  }
   setIntro(v) { this.intro = v; }
   setWarp(v)  { this.warp = v; }
   /** A side held at because it is still being prepared (-1: none): its face breathes with light until it is ready. */
@@ -496,6 +537,9 @@ export class Crystal {
         m.visible = f.face === i || f.hide < 0.999;
       }
       this.borderMat.uniforms.uHover.value[i] = this.hoverAmt[i];
+      this._memShown[i] += (this.memory[i] - this._memShown[i]) * (1 - Math.exp(-dt * 1.5));
+      this.borderMat.uniforms.uMem.value[i] = this._memShown[i];
+      this.frontMats[i].uniforms.uMem.value = this.backMats[i].uniforms.uMem.value = this._memShown[i];
     }
     const bu = this.borderMat.uniforms;
     bu.uFocus.value = f.face; bu.uDim.value = dim; bu.uTime.value = t;
