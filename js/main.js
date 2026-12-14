@@ -28,6 +28,9 @@ const loaderFaces = loader.querySelectorAll('.loader-dot i');
 // anyway and the rest is prepared behind it (a side not yet ready holds its approach, see Pilot)
 const WAIT_CAP = 5000;
 const warmed = new Array(8).fill(false);
+// an address may name a side (…/#lightify): the page opens on it, and follows the address if it changes
+const sideInAddress = () => PROJECTS.findIndex((p) => p.id === location.hash.slice(1).toLowerCase());
+const addressSide = (i) => history.replaceState(history.state, '', i < 0 ? location.pathname + location.search : `#${PROJECTS[i].id}`);
 // ?bench: the measuring harness (bench.js) runs the frame loop on its own clock; it is never loaded otherwise
 const bench = new URLSearchParams(location.search).has('bench') ? await import('./bench.js') : null;
 
@@ -62,6 +65,7 @@ try {
       tipEl.classList.add('on');
     },
     onAnnounce: (text) => { liveEl.textContent = text; },
+    onFace: addressSide,
   });
   score = new Score();
 } catch (err) {
@@ -69,17 +73,21 @@ try {
   crystal = faces = pilot = world = plates = null;
   document.body.classList.add('no-webgl');
   const dossier = new Dossier({
-    onSelect: (i) => dossier.open(i, { keepTab: true }),
+    onSelect: (i) => { dossier.open(i, { keepTab: true }); addressSide(i); },
     onHover:  () => {},
-    onClose:  () => dossier.close(),
-    onStep:   (d) => dossier.open((dossier.index + d + PROJECTS.length) % PROJECTS.length, { keepTab: true }),
+    onClose:  () => { dossier.close(); addressSide(-1); },
+    onStep:   (d) => { dossier.open((dossier.index + d + PROJECTS.length) % PROJECTS.length, { keepTab: true }); addressSide(dossier.index); },
   });
+  if (sideInAddress() >= 0) dossier.open(sideInAddress());
+  window.addEventListener('hashchange', () => { if (sideInAddress() >= 0) dossier.open(sideInAddress()); });
   window.addEventListener('keydown', (e) => { if (e.key === 'Escape') dossier.close(); });
 }
 
 function dismissLoader(delay, keep = false) {
   setTimeout(() => {
     pilot?.startIntro();
+    const side = sideInAddress();
+    if (side >= 0) pilot?.enter(side);
     loader.classList.add('out');
     if (!keep) setTimeout(() => loader.remove(), 900);   // (kept where it comes back over a side, see warmStep)
   }, delay);
@@ -91,6 +99,7 @@ if (!crystal) {
 } else {
   canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); document.body.classList.add('ctx-lost'); });
   canvas.addEventListener('webglcontextrestored', () => location.reload());
+  window.addEventListener('hashchange', () => { const side = sideInAddress(); if (side >= 0) pilot.hop(side); });
   window.addEventListener('resize', () => { crystal.resize(); plates.resize(); world.resized(); });
 
   // the hint is there to be read once (a phone's names its own gestures)

@@ -13,6 +13,8 @@ A 3D portfolio built with **Three.js**: eight projects on the eight faces of one
 - **Esc / Backspace** is the easy way out: one smooth reverse zoom, however deep you are, back to the whole face (a second press leaves it). It leaves briskly and glides in; the deeper you were, the longer it takes (up to about six seconds).
 - **Words arrive as you reach them.** Once a plate's text is big enough to read it sets itself in the world's own way (typed behind a caret, decoded out of glyphs, or risen line by line), figures count up to their values, and the words take on the world's colours with depth. Every text sits on a soft dark plaque so it reads against the engraving.
 - **Words take shape as you scroll in.** Each world plays its own effect on its words, driven by how far you have scrolled into the plate (never by a clock), so scrolling back plays it in reverse; every effect ends as plain readable text. Isoline's text pulls up out of a liquid pool with contour rings and figures standing up as blocks; Arachnia's gathers as dew beads on silk behind a spider caret; Rubix's letters are tiles that flip and lock, figures in turning cogs; ThoughtSlayer's are thoughts being read (ghosts converging under a focus ring, locking with a verdict colour, figures guessing before they settle); Choir's are stained glass lit from behind; ShadowMan's step out of their shadows and bend through the eye's lens; Lightify's are pressed into turning vinyl and glow with the music; DoppelStream's arrive as blocky compression sharpening one hop at a time.
+- **Each side has its own address** (`…/#lightify`): opening it flies straight to that side, and the address bar follows the side being looked at.
+- **Some sides end in a link** to their public page, set on the last plate of the last chapter, just before the words come round again; a tap opens it in a new tab.
 - **Each face has its own music.** Silent at the crystal; it fades in as a face turns to you and reaches full volume by the second plate, never louder. Deeper, the arrangement fills out instead. Sound starts after the first click or key press (browsers don't count a scroll); **M** mutes.
 - Keys: **1–8** jump to a project, **← →** spin / previous–next project, **↑ ↓** approach / retreat, **Enter** approaches, **Esc / Backspace** rewind to the whole face, then leave it, **M** sound on / off.
 
@@ -67,7 +69,9 @@ Edit `js/content.js`. Order is face order (0–7); faces `i` and `i+1` share an 
 }
 ```
 
-The crystal is white light: `tint` is ignored by the 3D view (it is only a fallback hue). There are deliberately no URL fields; `SITE.contact` shows a contact line on the plain page.
+The crystal is white light: `tint` is ignored by the 3D view (it is only a fallback hue). A side with a public page has `link: { url, text }` (its world's `linkAt` places it); private addresses never go in. `SITE.contact` shows a contact line on the plain page.
+
+`node figures.mjs` (kept out of the published site) recounts versions, lines and tests from the project folders beside this one; `--write` puts them into `content.js`.
 
 To change what a face *looks like*, edit its builder in `js/emblems.js` (`BUILDERS`, same order). Colours there are folded to brightness.
 

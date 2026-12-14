@@ -18,6 +18,7 @@ const SCREEN = 1.7778;                       // 16:9
 
 export const DOPPEL = {
   id: 'doppelstream',
+  linkAt: [0, -0.2],          // where the last plate sets the side's public link (world.js)
   // the colour that blooms as you go deeper: [deep, mid, light, accent] — screen dark, stream orange, signal blue
   palette: ['#0f1b3d', '#ff6a2b', '#ffd9a0', '#3f8cff'],
   // how its words arrive (world.js): arriving a frame at a time, as the stream does

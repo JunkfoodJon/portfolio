@@ -8,7 +8,9 @@
  * Figures come from each project's own docs as of 2026-12. Where a doc was stale
  * or self-contradictory the more conservative number is used.
  *
- * Deliberately absent: URLs, hostnames, IPs, credentials, personal paths.
+ * `link` is a side's public page (only where one exists): it is set at the end of the side's last chapter,
+ * on its last plate, and a tap opens it. Deliberately absent otherwise: private URLs, hostnames, IPs,
+ * credentials, personal paths.
  *
  * `deeper` holds the chapters the zoom reads on its later loops: each gives a new summary, highlights,
  * inside cards and figures, set in the same places as the project's own (so each string keeps close to
@@ -205,6 +207,7 @@ export const PROJECTS = [
   },
   {
     id: 'thoughtslayer',
+    link: { url: 'https://github.com/JunkfoodJon/ThoughtSlayer', text: 'ThoughtSlayer on GitHub  →' },
     name: 'ThoughtSlayer',
     tagline: 'A network watchman that never phones home.',
     kind: 'Network monitor & defender',
@@ -414,7 +417,7 @@ export const PROJECTS = [
     stats: [
       { value: 13.7, suffix: 'K', label: 'animation frames checked', decimals: 1 },
       { value: 140, suffix: '', label: 'outfit pieces, all in code' },
-      { value: 333, suffix: '', label: 'self-tests, no screen needed' },
+      { value: 469, suffix: '', label: 'self-tests, no screen needed' },
       { value: 247, suffix: 'K', label: 'lines of Rust' },
     ],
     deeper: [
@@ -468,11 +471,12 @@ export const PROJECTS = [
   },
   {
     id: 'lightify',
+    link: { url: 'https://lightify.stream', text: 'lightify.stream  →' },
     name: 'Lightify',
     tagline: 'Your Spotify library in one small, fast program.',
     kind: 'Desktop music player',
     status: 'Released',
-    version: 'v2.3.29 · source available',
+    version: 'v2.3.30 · source available',
     platform: 'Windows · Rust · Slint',
     music: '“Chill lofi inspired” by omfgdude · CC0',
     tint: '#2fd49a',
@@ -557,6 +561,7 @@ export const PROJECTS = [
   },
   {
     id: 'doppelstream',
+    link: { url: 'https://doppel.stream', text: 'doppel.stream  →' },
     name: 'DoppelStream',
     tagline: 'Live streaming where viewers can play, about 10 ms from frame drawn to frame shown.',
     kind: 'Low-latency streaming platform',

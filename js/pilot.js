@@ -97,11 +97,11 @@ function arc(out, a, b, t) {
 const AX = new THREE.Vector3(1, 0, 0), AY = new THREE.Vector3(0, 1, 0);
 
 export class Pilot {
-  constructor({ crystal, faces, wall, texture, world, plates, ready = () => true, onLabel = () => {}, onAnnounce = () => {} }) {
+  constructor({ crystal, faces, wall, texture, world, plates, ready = () => true, onLabel = () => {}, onAnnounce = () => {}, onFace = () => {} }) {
     this.crystal = crystal; this.faces = faces; this.wall = wall; this.texture = texture;
     this.world = world; this.plates = plates;
     this.ready = ready;                 // (face) → is its side prepared (main.js's warm-up)
-    this.onLabel = onLabel; this.onAnnounce = onAnnounce;
+    this.onLabel = onLabel; this.onAnnounce = onAnnounce; this.onFace = onFace;
     this.canvas = crystal.canvas;
 
     // pose
@@ -270,6 +270,7 @@ export class Pilot {
     this.view = { s: 1, px: 0, py: 0 };
     this.anchor = null;
     this.onAnnounce(`${PROJECTS[face].name}. ${PROJECTS[face].tagline}`);
+    this.onFace(face);
   }
 
   /** Aim the spring at a depth (and, optionally, a wall view); `done` fires once it has settled. */
@@ -368,6 +369,13 @@ export class Pilot {
     this.uT = { x: (cx - c[0]) * s1, y: (cy - c[1]) * s1 - this._lift(s1, hd) };
     this.freeU = true; this.anchor = null;
     return true;
+  }
+
+  /** World faces: a tap on a side's link, once it is large enough to read (smaller, _readAt flies to it). */
+  _linkAt(ax, ay) {
+    const s = this.view.s, unit = Math.min(0.42 * window.innerHeight, 0.46 * window.innerWidth);
+    const b = this.world.textAt(this.view.px + ax / s, this.view.py + ay / s, 8 / (unit * s));
+    return b && b.url && b.em * s * unit >= READ_AT ? b.url : null;
   }
 
   /** World faces: back to this plate's home, else the previous plate's, else out of the face. */
@@ -486,6 +494,7 @@ export class Pilot {
       this.face = -1; this.wall.setProject(-1); this.world.setProject(-1);
       this.worldOn = false; this.loops = 0;
       this.onAnnounce('');
+      this.onFace(-1);
     }
 
     // wall scale + anchored pan (a world face rides its zoom path instead)
@@ -945,7 +954,9 @@ export class Pilot {
     } else {
       if (hit && hit.face === this.face && this.worldOn) {
         const [ax, ay] = this._wallXY(hit);
-        if (!this._readAt(ax, ay)) this.worldNext();
+        const url = this._linkAt(ax, ay);
+        if (url) window.open(url, '_blank', 'noopener');
+        else if (!this._readAt(ax, ay)) this.worldNext();
       }
       else if (hit && hit.face === this.face) {
         const [ax, ay] = this._wallXY(hit);

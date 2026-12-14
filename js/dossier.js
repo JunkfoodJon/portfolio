@@ -194,6 +194,7 @@ export class Dossier {
     this.elTitle.textContent = p.name;
     this.elTag.textContent = p.tagline;
     this.elMeta.textContent = [p.kind, p.version, p.platform].join('  ·  ');
+    if (p.link) this.elMeta.append('  ·  ', h('a', { href: p.link.url, target: '_blank', rel: 'noopener', text: p.link.text }));
 
     const prevP = PROJECTS[(i + PROJECTS.length - 1) % PROJECTS.length];
     const nextP = PROJECTS[(i + 1) % PROJECTS.length];

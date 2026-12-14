@@ -84,7 +84,7 @@ const FACES = {
   'Exo 2': [['Exo2', '100 900']],
 };
 export const fontsReady = Promise.all(Object.entries(FACES).flatMap(([family, files]) => files.map(([file, weight]) =>
-  new FontFace(family, `url(vendor/fonts/${file}.ttf)`, { weight }).load().then((f) => document.fonts.add(f))))).catch(() => {});
+  new FontFace(family, `url(vendor/fonts/${file}.woff2)`, { weight }).load().then((f) => document.fonts.add(f))))).catch(() => {});
 const MAX_LEVELS = 3;
 const TALL_WRAP = 0.8;                      // plate units: the widest a paragraph runs on a portrait screen
 const tallScreen = () => window.innerWidth < window.innerHeight * 0.8;
@@ -203,6 +203,11 @@ export class World {
         text[it.plate][ch].push(typeof it.text === 'function' ? { ...it, dyn: it.text, cache: new Map() } : this._layout(it, def));
       }
     });
+    // the side's public page, where it has one: on the last plate of the last chapter, just before the words come round again
+    if (p.link && def.linkAt) {
+      const [x, y] = def.linkAt;
+      text[N - 1][chapters.length - 1].push(this._layout({ plate: N - 1, text: p.link.text, x, y, size: 0.042, face: 'title', accent: true, url: p.link.url }, def));
+    }
     return { T, homes, text };
   }
 
@@ -458,6 +463,11 @@ export class World {
         const y0 = Y(it.y) - (it.hang ? 0 : ((nl - 1) * lh) / 2);   // (a hung block's y is its first line's)
         if (y0 + nl * lh < -px || y0 - px > this.SIZE) return;
         this._lines(c, it, style, p, X(it.x), y0, lh, px, a, idx);
+        if (it.url) {                                          // a link is underlined, as far as it has arrived
+          const w = this._width(c, it, it.lines[0], px);
+          c.fillStyle = this.caret;
+          c.fillRect(X(it.x) - w / 2, y0 + px * 0.62, w * Math.min(p, fx / 255), Math.max(1, px * 0.06));
+        }
         if (it.verdict != null) this._judged(c, it, X(it.x), y0, k, px);
       });
       c.restore();
@@ -487,7 +497,7 @@ export class World {
     }
     const g = (x, y) => [t.O[0] + x / t.S, t.O[1] + y / t.S];
     const [gx0, gy0] = g(x0 - em / 2, y0 - em / 2), [gx1, gy1] = g(x1 + em / 2, y1 + em / 2);
-    this.boxes.push({ x0: gx0, y0: gy0, x1: gx1, y1: gy1, em: em / t.S });
+    this.boxes.push({ x0: gx0, y0: gy0, x1: gx1, y1: gy1, em: em / t.S, url: it.url });
   }
 
   /** The words nearest a global point, within a fingertip's reach `pad` (the deeper plate wins a tie); or null. */

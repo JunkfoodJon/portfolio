@@ -21,6 +21,7 @@
 
 export const THOUGHTSLAYER = {
   id: 'thoughtslayer',
+  linkAt: [0, -0.075],          // where the last plate sets the side's public link (world.js)
   // the colour that blooms as you go deeper: [deep, mid, light, accent] — night, friend teal, unknown amber, foe red
   palette: ['#0b1f3a', '#2aa7b8', '#ffd27a', '#ff3347'],
   // how its words arrive (world.js): scrambled signal resolving into a verdict; figures guess before they settle

@@ -18,6 +18,7 @@
 
 export const LIGHTIFY = {
   id: 'lightify',
+  linkAt: [0, -0.33],          // where the last plate sets the side's public link (world.js)
   // the colour that blooms as you go deeper: [deep, mid, light, accent] — a spectrum: indigo to green to gold, magenta
   palette: ['#120c4a', '#2fd49a', '#f6ff8a', '#ff4fa8'],
   // its words are painted (world.js): titles and figures with a brush, the rest in a loose hand, brushed in
@@ -327,14 +328,28 @@ const vec2 LF_STAR = vec2(0.0, 0.42);
 // one bar of the spectrum (i) on one ridge (k), slowly playing
 float lfLevel(float i, float k) { return 0.2 + 0.8 * noise3(vec3(i * 0.61 + 3.0, k * 0.43, uTime * 0.2)); }
 // ridge k's height at x: a peak per bar, the bars' levels eased between; z: 0 far … 1 near
-float lfRidge(float x, float k, float z) {
-  float xs = x / (0.075 + 0.06 * z) + k * 0.37;
-  float c = xs - 0.5, i = floor(c);
-  float lvl = mix(lfLevel(i, k), lfLevel(i + 1.0, k), smoothstep(0.0, 1.0, c - i));
+float lfShape(float x, float z, float xs, float lvl, float k) {
   float peak = 1.0 - abs(fract(xs) - 0.5) * 2.0;
   float h = lvl * (0.22 + 0.78 * pow(peak, 1.7));
   float env = exp(-x * x * (3.2 - 1.4 * z));
   return 0.06 - 0.42 * z + (0.05 + 0.5 * z * z) * env * h + 0.004 * sin(x * 90.0 + k * 2.0) * z;
+}
+float lfRidge(float x, float k, float z) {
+  float xs = x / (0.075 + 0.06 * z) + k * 0.37;
+  float c = xs - 0.5, i = floor(c);
+  return lfShape(x, z, xs, mix(lfLevel(i, k), lfLevel(i + 1.0, k), smoothstep(0.0, 1.0, c - i)), k);
+}
+// the height at x and a step along (for the slope). The two nearly always sit between the same two bars, so their
+// levels (the noise: most of what a ridge costs) are read once for both
+vec2 lfRidgePair(float x, float k, float z) {
+  float x1 = x + 0.004, w = 0.075 + 0.06 * z;
+  float xs0 = x / w + k * 0.37, xs1 = x1 / w + k * 0.37;
+  float c0 = xs0 - 0.5, c1 = xs1 - 0.5, i0 = floor(c0), i1 = floor(c1);
+  float a = lfLevel(i0, k), b = lfLevel(i0 + 1.0, k);
+  float a1 = a, b1 = b;
+  if (i1 != i0) { a1 = b; b1 = lfLevel(i1 + 1.0, k); }     // (the step crossed a bar: it is the next pair)
+  return vec2(lfShape(x, z, xs0, mix(a, b, smoothstep(0.0, 1.0, c0 - i0)), k),
+              lfShape(x1, z, xs1, mix(a1, b1, smoothstep(0.0, 1.0, c1 - i1)), k));
 }
 
 float plate2(vec2 q, float g) {
@@ -361,8 +376,8 @@ float plate2(vec2 q, float g) {
   if (q.y > -0.46 && q.y < 0.26) {
     for (int k = 0; k < 14; k++) {
       float fk = float(k), z = fk / 13.0;
-      float y0 = lfRidge(q.x, fk, z);
-      float y1 = lfRidge(q.x + 0.004, fk, z);
+      vec2 h2 = lfRidgePair(q.x, fk, z);
+      float y0 = h2.x, y1 = h2.y;
       float dy = (q.y - y0) / sqrt(1.0 + pow((y1 - y0) / 0.004, 2.0));
       float lit = (0.25 + 0.7 * z) * (0.4 + 0.6 * exp(-q.x * q.x * 3.0));
       if (dy < 0.0) v = engrave(dy, (0.01 + 0.2 * z * exp(dy * 22.0)) * lit, g, 0.006);
