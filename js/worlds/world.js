@@ -63,8 +63,8 @@ const WORLDS = {
 };
 const FONT = '"Segoe UI Variable Display", "Segoe UI", system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif';
 // the faces a world may letter its words in (`fonts: { title: [family, weight], body: [family, weight] }`), all
-// SIL OFL, vendored in vendor/fonts with their licences: [file, weight range]. The canvas is laid out only once
-// they have loaded (main.js waits for them)
+// SIL OFL, vendored in vendor/fonts with their licences: [file, weight range]. A side's two are fetched when it is
+// first approached (World.loadFonts), and its approach holds until they are in
 const FACES = {
   'Grenze Gotisch': [['GrenzeGotisch', '100 900']],
   'Alegreya': [['Alegreya', '400 900']],
@@ -83,8 +83,17 @@ const FACES = {
   'Audiowide': [['Audiowide-Regular', '400']],
   'Exo 2': [['Exo2', '100 900']],
 };
-export const fontsReady = Promise.all(Object.entries(FACES).flatMap(([family, files]) => files.map(([file, weight]) =>
-  new FontFace(family, `url(vendor/fonts/${file}.woff2)`, { weight }).load().then((f) => document.fonts.add(f))))).catch(() => {});
+const familyLoads = new Map();                 // family → its load (once)
+function loadFamily(family) {
+  let load = familyLoads.get(family);
+  if (!load) {
+    load = Promise.all(FACES[family].map(([file, weight]) =>
+      new FontFace(family, `url(vendor/fonts/${file}.woff2)`, { weight }).load().then((f) => document.fonts.add(f)))).catch(() => {});
+    familyLoads.set(family, load);
+  }
+  return load;
+}
+const FONT_WAIT = 5000;                        // ms: a side is held no longer for its fonts (they letter it when they land)
 const MAX_LEVELS = 3;
 const TALL_WRAP = 0.8;                      // plate units: the widest a paragraph runs on a portrait screen
 const tallScreen = () => window.innerWidth < window.innerHeight * 0.8;
@@ -133,7 +142,27 @@ export class World {
     this.laidV = 0;                           // counted each time the words are laid out again
     this.drawScale = 1;                       // the zoom the canvas was last drawn at, over the true one (see draw)
     this.quantize = true;                     // … in eighths of an octave while moving (off: always exact, for comparing)
+    this._lettering = new Set();              // faces whose fonts have been asked for …
+    this._lettered = new Set();               // … and those that need not be waited for any longer
   }
+
+  /** Fetch face i's two fonts (once), then lay its words out in them. */
+  loadFonts(i) {
+    if (!this.has(i) || this._lettering.has(i)) return;
+    this._lettering.add(i);
+    const F = this.defOf(i).fonts;
+    setTimeout(() => this._lettered.add(i), FONT_WAIT);
+    Promise.all(F ? [loadFamily(F.title[0]), loadFamily(F.body[0])] : []).then(() => {
+      this._lettered.add(i);
+      this._widths.clear();                   // (widths measured in a stand-in face)
+      this._laid.delete(i);
+      if (this.project !== i) { this.prelayout(i); return; }
+      this.laidV++; this.project = -1; this.setProject(i);
+    });
+  }
+
+  /** Is face i free to be approached, as far as its fonts go? */
+  lettered(i) { return !this.has(i) || this._lettered.has(i); }
 
   static defs() { return Object.values(WORLDS); }
 
@@ -161,14 +190,14 @@ export class World {
     if (this.def) ({ T: this.T, homes: this.homes, text: this.text } = this.prelayout(i));
   }
 
-  /** Face i's chain and words, laid out once and kept (the loader lays out every world's while it waits). */
+  /** Face i's chain and words, laid out once and kept. */
   prelayout(i) {
     let L = this._laid.get(i);
     if (!L) { L = this._chain(WORLDS[PROJECTS[i].id], i); this._laid.set(i, L); }
     return L;
   }
 
-  /** Lay every world's words out again (their fonts have arrived). */
+  /** Lay every world's words out again (the screen has turned). */
   relayout() {
     this._laid.clear(); this._widths.clear(); this.laidV++;
     const i = this.project; this.project = -1; this.setProject(i);

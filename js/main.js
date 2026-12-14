@@ -10,7 +10,7 @@ import * as THREE from 'three';
 import { Crystal, MOBILE } from './crystal.js';
 import { FaceRenderer } from './emblems.js';
 import { Wall }         from './wall.js';
-import { World, PlateRenderer, fontsReady } from './worlds/world.js';
+import { World, PlateRenderer } from './worlds/world.js';
 import { Pilot }        from './pilot.js';
 import { Dossier }      from './dossier.js';
 import { Score }        from './audio.js';
@@ -34,8 +34,6 @@ const addressSide = (i) => history.replaceState(history.state, '', i < 0 ? locat
 // ?bench: the measuring harness (bench.js) runs the frame loop on its own clock; it is never loaded otherwise
 const bench = new URLSearchParams(location.search).has('bench') ? await import('./bench.js') : null;
 
-let fontsIn = false;                                 // painted words are laid out only once their faces are in
-
 let crystal = null, faces = null, pilot = null, world = null, plates = null, score = null;
 
 try {
@@ -56,8 +54,9 @@ try {
   let tipFace = -2;
   pilot = new Pilot({
     crystal, faces, wall, texture, world, plates,
-    ready: (i) => warmed[i],
+    ready: (i) => warmed[i] && world.lettered(i),        // (compiled, and its fonts in)
     onLabel: (face, x, y) => {
+      if (face >= 0) world.loadFonts(face);              // (pointed at: fetched ahead of the approach)
       if (face < 0) { tipEl.classList.remove('on'); tipFace = -2; return; }
       if (tipFace !== face) { tipEl.textContent = PROJECTS[face].name; tipFace = face; }
       const w = tipEl.offsetWidth || 120;
@@ -65,7 +64,7 @@ try {
       tipEl.classList.add('on');
     },
     onAnnounce: (text) => { liveEl.textContent = text; },
-    onFace: addressSide,
+    onFace: (i) => { addressSide(i); world.loadFonts(i); },
   });
   score = new Score();
 } catch (err) {
@@ -115,11 +114,11 @@ if (!crystal) {
 
   // the warm-up: every program is compiled in the background from the start (parallel compile, where the
   // driver has it), and nothing is drawn with one before it is in: a draw would wait on it, and the loader
-  // with it. Meanwhile each side's words are laid out; then each side whose programs are in is drawn once
+  // with it. Then each side whose programs are in is drawn once
   // off screen and its face lights in the loader. One step a frame at most, asked of the driver every
   // 50 ms, never waited on.
   // Without parallel compile (Firefox) a program compiles on the main thread the first time it is drawn, and a
-  // world's takes seconds: those are left out of the loader, which opens once the words are laid out, and each is
+  // world's takes seconds: those are left out of the loader, which opens without them, and each is
   // compiled only once a side is approached, when its hold has come to a stop (Pilot.holding). The page stands
   // still while it is, so the loader comes back over the side first, veiled (VEIL ms to fade in: the compositor
   // keeps it turning through the compile), and its face lights once the side is in
@@ -133,14 +132,10 @@ if (!crystal) {
   emblems.forEach((p, i) => p.then(() => { emblemsIn[i] = true; }));
   let sceneIn = false;                                   // the crystal, the bloom and every emblem
   Promise.all([crystal.prepare(), ...emblems]).then(() => { sceneIn = true; });
-  const laid = new Array(8).fill(false);
   let nextPoll = 0, shared = false, allWarm = false, booted = false, dismissed = false;
   const warmStep = (now) => {
     if (allWarm || now < nextPoll) return false;
     nextPoll = now + 50;
-    if (!fontsIn) return false;
-    const l = laid.indexOf(false);
-    if (l >= 0) { world.prelayout(l); laid[l] = true; return true; }
     if (!shared) { if (plates.ready()) { plates.warmShared(); shared = true; return true; } return false; }
     if (!parallel) {
       booted = true;
@@ -170,15 +165,13 @@ if (!crystal) {
     return false;
   };
 
-  // the fonts load beside the shader compile, not ahead of it; a side approached before they arrived
-  // was laid out in a fallback face, so it is laid out again
-  fontsReady.then(() => { world.relayout(); fontsIn = true; });
+  if (bench) for (let i = 0; i < 8; i++) world.loadFonts(i);   // (it flies to every side: all of them up front)
 
   const facing = new Array(8).fill(true);
   let last = performance.now(), t = 0, emaDt = 1 / 60, slow = 0, frameCount = 0, words = -1, warming = false;
   const startedAt = performance.now();
   document.addEventListener('visibilitychange', () => { last = performance.now(); });
-  bench?.attach({ crystal, faces, world, plates, pilot, mobile: MOBILE, ready: (i) => warmed[i], setTime: (v) => { t = v; } });
+  bench?.attach({ crystal, faces, world, plates, pilot, mobile: MOBILE, ready: (i) => warmed[i] && world.lettered(i), setTime: (v) => { t = v; } });
 
   // a screen that refreshes faster than ~90 Hz (a 120 Hz phone or laptop) is drawn every other frame while nothing is
   // being touched or flown: the idle turn, the drift of the plates and the words arriving are as smooth at 60 fps, for
