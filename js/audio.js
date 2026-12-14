@@ -280,21 +280,6 @@ export class Score {
     });
   }
 
-  /**
-   * Fetch every recording now, one after another, without decoding (playing waits for a click anyway), so
-   * a side's music is already here when it starts. Each is kept as a blob its <audio> plays from.
-   */
-  async prefetch() {
-    this.urls = this.urls || new Map();
-    for (const sc of Object.values(SCORES)) {
-      if (!sc.track || this.urls.has(sc.track)) continue;
-      try {
-        const res = await fetch(sc.track);
-        if (res.ok) this.urls.set(sc.track, URL.createObjectURL(await res.blob()));
-      } catch { /* it streams on demand instead */ }
-    }
-  }
-
   setMuted(m) {
     this.muted = m;
     try { localStorage.setItem('eightfaces.muted', m ? '1' : '0'); } catch { /* storage blocked */ }
@@ -379,7 +364,7 @@ export class Score {
     b = { sc, level, filter, layers, step: 0, next: 0, on: false, lv: 0, el: null, set: {}, seq: null, bpm: sc.notes?.bpm ?? sc.bpm };
     if (sc.notes) b.seq = { mel: parseNotes(sc.notes.mel), chord: parseNotes(sc.notes.chord), bass: parseNotes(sc.notes.bass) };
     if (sc.track) {
-      b.el = new Audio(this.urls?.get(sc.track) || sc.track); b.el.loop = true;
+      b.el = new Audio(sc.track); b.el.loop = true;        // streamed once its side is faced, not before
       ctx.createMediaElementSource(b.el).connect(filter);
       layers.pad.gain.value = 1;
     }

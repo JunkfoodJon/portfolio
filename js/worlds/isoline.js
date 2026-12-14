@@ -29,6 +29,19 @@ export const ISOLINE = {
   fonts: { title: ['Comfortaa', 600], body: ['Architects Daughter', 400] },
   // at rest its wash is contour mist: the drift's own isolines, many and fine, flowing
   wash: { scale: 60, speed: 0.05, warp: 1.2, ripple: 0.2, bands: 8 },
+  // its wash is a contour map: the backing's own isolines, stepping outward
+  washTheme: /* glsl */ `
+void washTheme(vec2 P, vec2 Q, float em, inout float wash, inout float rim, inout float motif, inout vec3 tint) {
+  float a = washAt(P);
+  float n = a * 11.0 + 0.18 * noise3(vec3(Q / (em * 2.0), uTime * 0.12));
+  float w = max(fwidth(n), 0.04);
+  float line = 1.0 - smoothstep(0.0, w * 1.6, abs(fract(n) - 0.5));
+  wash = smoothstep(0.035, 0.06, a);
+  rim = 0.0;
+  motif = line * wash * (1.0 - smoothstep(0.35, 0.7, a)) * (mod(floor(n), 4.0) < 0.5 ? 1.0 : 0.55);
+  tint = uPal[1];
+}
+`,
   reveal: 'paint',
 
   // portal / medal: [x, y, r] circles or [x, y, r, aspect] rectangles (r the half height)

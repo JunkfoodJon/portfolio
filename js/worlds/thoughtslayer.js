@@ -33,6 +33,25 @@ export const THOUGHTSLAYER = {
   verdicts: true,
   // at rest its wash is thought fog, faint pulses running out from the words
   wash: { scale: 80, speed: 0.05, flow: [1, 0], warp: 1.0, ripple: 0.2, bands: 1.6, style: 2 },
+  // its wash is a terminal's window: hard blocks, a lit frame, scanlines and a sweep
+  washTheme: /* glsl */ `
+void washTheme(vec2 P, vec2 Q, float em, inout float wash, inout float rim, inout float motif, inout vec3 tint) {
+  vec2 c = vec2(0.7, 1.0) * em, id = floor(Q / c), o = (id + 0.5) * c - Q;
+  float on = step(0.09, washAt(P + o));
+  vec2 f = fract(Q / c) - 0.5;
+  float edge = 0.0;
+  if (on > 0.5) {
+    vec2 side = sign(f);
+    float wx = 1.0 - step(0.09, washAt(P + o + vec2(side.x * c.x, 0.0)));
+    float wy = 1.0 - step(0.09, washAt(P + o + vec2(0.0, side.y * c.y)));
+    edge = max(wx * step(0.5 - 2.0 / c.x, abs(f.x)), wy * step(0.5 - 2.0 / c.y, abs(f.y)));
+  }
+  float scan = step(0.62, fract(Q.y / max(3.0, em * 0.18)));
+  float sweep = exp(-pow((fract(Q.y / (em * 14.0) + uTime * 0.12) - 0.5) * 9.0, 2.0));
+  wash = on; rim = 0.0;
+  motif = on * (0.22 * scan + 0.3 * sweep) + edge;
+}
+`,
 
   // portal / medal: [x, y, r] circles or [x, y, r, aspect] rectangles, in the plate's own units
   plates: [

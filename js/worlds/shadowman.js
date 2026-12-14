@@ -25,6 +25,22 @@ export const SHADOWMAN = {
   fonts: { title: ['Fredoka', 600], body: ['Pixelify Sans', 400] },
   // at rest its wash is shadow smoke, drifting low and sideways
   wash: { scale: 55, speed: 0.05, flow: [5, -1], warp: 1.7, ripple: 0.15, bands: 2.5 },
+  // its wash is a pixel shadow, dithered at the edge and thrown down and to the right
+  washTheme: /* glsl */ `
+void washTheme(vec2 P, vec2 Q, float em, inout float wash, inout float rim, inout float motif, inout vec3 tint) {
+  float c = max(3.0, em * 0.24);
+  vec2 id = floor(Q / c), o = (id + 0.5) * c - Q;
+  float a = washAt(P + o), thrown = washAt(P + o + vec2(-c, c) * 2.0);
+  vec2 b = mod(id, 2.0);
+  float th = (b.x * 2.0 + b.y * 3.0 - b.x * b.y * 4.0 + 0.5) / 4.0;
+  float on = step(th * 0.12 + 0.04, a);
+  float shade = step(th * 0.12 + 0.05, thrown) * (1.0 - on);
+  wash = max(on, shade * 0.6);
+  rim = 0.0;
+  motif = on * (1.0 - step(th * 0.12 + 0.04, washAt(P + o + vec2(-c, c)))) * 0.7;
+  tint = uPal[3];
+}
+`,
 
   // portal / medal: [x, y, r] in the plate's own units
   plates: [

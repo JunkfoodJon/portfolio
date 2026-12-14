@@ -22,6 +22,28 @@ export const CHOIR = {
   fonts: { title: ['Grenze Gotisch', 600], body: ['Alegreya', 500] },
   // at rest its wash is incense smoke: rising, curling on itself, in thin wisps
   wash: { scale: 45, speed: 0.06, flow: [1, 6], warp: 1.8, ripple: 0.25, bands: 3 },
+  // its wash is leaded glass: whole panes, each its own tint, with lead between
+  washTheme: /* glsl */ `
+void washTheme(vec2 P, vec2 Q, float em, inout float wash, inout float rim, inout float motif, inout vec3 tint) {
+  float c = em * 1.5;
+  vec2 g = Q / c, i0 = floor(g), site = vec2(0.0), id = vec2(0.0);
+  float d1 = 9.0, d2 = 9.0;
+  for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) {
+    vec2 n = i0 + vec2(i, j), s = n + 0.15 + 0.7 * vec2(hash3(vec3(n, 1.0)), hash3(vec3(n, 4.0)));
+    float d = length(g - s);
+    if (d < d1) { d2 = d1; d1 = d; site = s; id = n; } else if (d < d2) d2 = d;
+  }
+  float on = smoothstep(0.05, 0.09, washAt(P + site * c - Q));
+  float gap = (d2 - d1) * c;
+  float lead = 1.0 - smoothstep(2.5, 4.5, gap);
+  wash = on * (1.0 - 0.9 * lead);
+  rim = 0.0;
+  float glint = 1.0 - smoothstep(0.5, 2.5, abs(gap - 6.0));
+  float h = hash3(vec3(id, 9.0));
+  motif = on * (1.6 * glint + 0.6 * h * (0.7 + 0.3 * sin(uTime * 0.6 + h * 20.0)));
+  tint = uPal[h > 0.66 ? 3 : h > 0.33 ? 2 : 1];
+}
+`,
   reveal: 'paint',
 
   // portal / medal: [x, y, r] in the plate's own units; home: [x, y, s] (default [0, 0, 1])

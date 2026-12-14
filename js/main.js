@@ -31,7 +31,7 @@ const warmed = new Array(8).fill(false);
 // ?bench: the measuring harness (bench.js) runs the frame loop on its own clock; it is never loaded otherwise
 const bench = new URLSearchParams(location.search).has('bench') ? await import('./bench.js') : null;
 
-await fontsReady;                                    // (painted words: lay out only once their faces are in)
+let fontsIn = false;                                 // painted words are laid out only once their faces are in
 
 let crystal = null, faces = null, pilot = null, world = null, plates = null, score = null;
 
@@ -91,7 +91,7 @@ if (!crystal) {
 } else {
   canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); document.body.classList.add('ctx-lost'); });
   canvas.addEventListener('webglcontextrestored', () => location.reload());
-  window.addEventListener('resize', () => { crystal.resize(); plates.resize(); });
+  window.addEventListener('resize', () => { crystal.resize(); plates.resize(); world.resized(); });
 
   // the hint is there to be read once (a phone's names its own gestures)
   if (MOBILE && hintEl) hintEl.innerHTML = 'Drag to spin &nbsp;·&nbsp; Pinch to approach &nbsp;·&nbsp; Two-finger tap returns &nbsp;·&nbsp; Tap for sound';
@@ -129,11 +129,12 @@ if (!crystal) {
   const warmStep = (now) => {
     if (allWarm || now < nextPoll) return false;
     nextPoll = now + 50;
+    if (!fontsIn) return false;
     const l = laid.indexOf(false);
     if (l >= 0) { world.prelayout(l); laid[l] = true; return true; }
     if (!shared) { if (plates.ready()) { plates.warmShared(); shared = true; return true; } return false; }
     if (!parallel) {
-      if (!booted) { booted = true; score.prefetch(); }
+      booted = true;
       const f = pilot.holding;
       if (f < 0 || warmed[f]) { if (veilAt >= 0) { veilAt = -1; loader.classList.add('out'); } return false; }
       if (veilAt < 0) {
@@ -154,11 +155,15 @@ if (!crystal) {
       plates.warm(world.defOf(i));
       warmed[i] = true;
       loaderFaces[i]?.classList.add('on');
-      if (warmed.every(Boolean)) { allWarm = true; score.prefetch(); }
+      if (warmed.every(Boolean)) allWarm = true;
       return true;
     }
     return false;
   };
+
+  // the fonts load beside the shader compile, not ahead of it; a side approached before they arrived
+  // was laid out in a fallback face, so it is laid out again
+  fontsReady.then(() => { world.relayout(); fontsIn = true; });
 
   const facing = new Array(8).fill(true);
   let last = performance.now(), t = 0, emaDt = 1 / 60, slow = 0, frameCount = 0, words = -1, warming = false;

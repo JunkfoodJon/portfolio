@@ -48,6 +48,7 @@ export const MAX_RATIO = MOBILE ? (LOW ? 1 : Math.min(2, Math.max(1.5, DPR))) : 
 export const PLATE_CAP = MOBILE ? (LOW ? 1024 : 1536) : Math.max(screen.height, innerHeight) * DPR >= 1440 ? 3072 : 2048;
 export const ULTRA     = new URLSearchParams(location.search).has('ultra');
 
+const VERT_PX = 10;                        // the corner lights' width, CSS px
 const VERTS = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]].map((v) => v.map((c) => c * R));
 const FACES = [[0, 2, 4], [0, 4, 3], [0, 3, 5], [0, 5, 2], [1, 2, 5], [1, 5, 3], [1, 3, 4], [1, 4, 2]];
 const FACE_UV = [[0.02, 0.085], [0.98, 0.085], [0.5, 0.916]];
@@ -299,7 +300,12 @@ export class Crystal {
     const vg = this.vertGeo = new THREE.BufferGeometry();
     vg.setAttribute('position', new THREE.Float32BufferAttribute(VERTS.flat(), 3));
     vg.setAttribute('color', new THREE.Float32BufferAttribute(new Array(18).fill(1), 3));      // each light's own fade (see update)
-    this.vertMat = new THREE.PointsMaterial({ color: new THREE.Color(3, 3, 3), vertexColors: true, size: 7 * this.pixelRatio, sizeAttenuation: false, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending });
+    this.vertMat = new THREE.PointsMaterial({ color: new THREE.Color(3, 3, 3), vertexColors: true, size: VERT_PX * this.pixelRatio, sizeAttenuation: false, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending });
+    // a point is drawn square: fade it to a soft round one, sized to give about the light the 7 px square gave
+    this.vertMat.onBeforeCompile = (sh) => {
+      sh.fragmentShader = sh.fragmentShader.replace('#include <color_fragment>',
+        '#include <color_fragment>\n\tdiffuseColor.a *= 1.0 - smoothstep(0.55, 1.0, length(gl_PointCoord - 0.5) * 2.0);');
+    };
     this.normals = FACES.map((_, i) => this._localNormal(i, new THREE.Vector3()));
     this._camL = new THREE.Vector3(); this._inv = new THREE.Matrix4(); this._to = new THREE.Vector3();
     this.group.add(new THREE.Points(vg, this.vertMat));
@@ -544,7 +550,7 @@ export class Crystal {
   setPixelRatio(pr) {
     this.pixelRatio = pr;
     this.renderer.setPixelRatio(pr);
-    this.vertMat.size = 7 * pr;
+    this.vertMat.size = VERT_PX * pr;
     this.resize();
   }
 

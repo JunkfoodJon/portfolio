@@ -25,6 +25,24 @@ export const LIGHTIFY = {
   fonts: { title: ['Kaushan Script', 400], body: ['Kalam', 400] },
   // at rest its wash is liquid light, swelling with the music
   wash: { scale: 60, speed: 0.07, flow: [0, -2], warp: 1.6, ripple: 0.22, bands: 3, music: 1 },
+  // its wash is an equaliser: bars whose heads ride the music
+  washTheme: /* glsl */ `
+void washTheme(vec2 P, vec2 Q, float em, inout float wash, inout float rim, inout float motif, inout vec3 tint) {
+  float c = em * 0.42;
+  float col = floor(Q.x / c), f = fract(Q.x / c) - 0.5;
+  float beat = uMusic < 0.0 ? 0.45 : 0.3 + uMusic;
+  float rise = (noise3(vec3(col * 0.73, uTime * 1.4, 3.0)) - 0.5) * em * 2.2 * beat;
+  vec2 at = P + vec2((col + 0.5) * c - Q.x, 0.0);
+  float a = washAt(at - vec2(0.0, sign(washAt(at + vec2(0.0, em)) - washAt(at - vec2(0.0, em))) * -rise));
+  float on = smoothstep(0.08, 0.12, a);
+  float bar = 1.0 - smoothstep(0.34, 0.42, abs(f));
+  float seg = step(0.28, fract(Q.y / max(4.0, em * 0.3)));
+  wash = on * mix(0.55, 1.0, bar);
+  rim = 0.0;
+  motif = on * bar * seg * (1.0 - smoothstep(0.12, 0.45, a)) * 0.9;
+  tint = uPal[hash3(vec3(col, 1.0, 1.0)) > 0.5 ? 3 : 1];
+}
+`,
   reveal: 'paint',
 
   // portal / medal: [x, y, r] in the plate's own units; home: [x, y, s] (default [0, 0, 1])

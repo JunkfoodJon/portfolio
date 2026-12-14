@@ -18,6 +18,36 @@
   <meta property="og:image:alt" content="A glowing white crystal with eight faces on a black background." />
   <meta name="twitter:card" content="summary_large_image" />
   <link rel="stylesheet" href="css/void.css" />
+  <!-- the import map must come before any module is preloaded -->
+  <script type="importmap">
+  {
+    "imports": {
+      "three": "./vendor/three/three.module.js"
+    }
+  }
+  </script>
+  <!-- fetched side by side, not one import level at a time -->
+  <link rel="modulepreload" href="js/main.js" />
+  <link rel="modulepreload" href="js/content.js" />
+  <link rel="modulepreload" href="js/crystal.js" />
+  <link rel="modulepreload" href="js/emblems.js" />
+  <link rel="modulepreload" href="js/wall.js" />
+  <link rel="modulepreload" href="js/pilot.js" />
+  <link rel="modulepreload" href="js/post.js" />
+  <link rel="modulepreload" href="js/audio.js" />
+  <link rel="modulepreload" href="js/dossier.js" />
+  <link rel="modulepreload" href="js/contact.js" />
+  <link rel="modulepreload" href="js/worlds/world.js" />
+  <link rel="modulepreload" href="js/worlds/sdf.js" />
+  <link rel="modulepreload" href="js/worlds/choir.js" />
+  <link rel="modulepreload" href="js/worlds/doppel.js" />
+  <link rel="modulepreload" href="js/worlds/arachnia.js" />
+  <link rel="modulepreload" href="js/worlds/rubix.js" />
+  <link rel="modulepreload" href="js/worlds/thoughtslayer.js" />
+  <link rel="modulepreload" href="js/worlds/shadowman.js" />
+  <link rel="modulepreload" href="js/worlds/lightify.js" />
+  <link rel="modulepreload" href="js/worlds/isoline.js" />
+  <link rel="modulepreload" href="vendor/three/three.module.js" />
 </head>
 <body>
   <canvas id="canvas" role="img" aria-label="A glowing white crystal with eight faces, one per project. Scroll to move toward a face and keep scrolling to read it. Keys 1 to 8 jump to a project, Escape goes back."></canvas>
@@ -37,14 +67,6 @@
   <noscript>
     <p class="noscript">This portfolio draws its projects with WebGL and needs JavaScript enabled.</p>
   </noscript>
-
-  <script type="importmap">
-  {
-    "imports": {
-      "three": "./vendor/three/three.module.js"
-    }
-  }
-  </script>
 
   <script type="module" src="js/main.js"></script>
 </body>

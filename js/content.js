@@ -5,7 +5,7 @@
  * every neighbour shares an edge, so prev/next always hops to an adjacent face.
  * Tints were chosen so neighbouring faces never share a hue.
  *
- * Figures come from each project's own docs as of 2026-10. Where a doc was stale
+ * Figures come from each project's own docs as of 2026-12. Where a doc was stale
  * or self-contradictory the more conservative number is used.
  *
  * Deliberately absent: URLs, hostnames, IPs, credentials, personal paths.
@@ -22,7 +22,7 @@ export const SITE = {
   // Set to a short string (e.g. an email address) to show a contact line in the
   // dossier footer. Left empty on purpose: no outbound links, nothing invented.
   contact: '',
-  asOf: 'Figures from project docs, Oct 2026',
+  asOf: 'Figures from project docs, Dec 2026',
 };
 
 export const PROJECTS = [
@@ -32,7 +32,7 @@ export const PROJECTS = [
     tagline: 'A local-first AI workbench: a dense 27B at 78 tok/s in 20 GB of VRAM.',
     kind: 'Desktop AI workbench',
     status: 'In active development',
-    version: 'v0.2.6',
+    version: 'v0.2.13',
     platform: 'Windows · Rust',
     music: '“Machina” by Scott Buckley · CC BY 4.0',
     tint: '#9be000',
@@ -48,7 +48,7 @@ export const PROJECTS = [
     ],
     inside: [
       { title: 'One home for local models', text: 'Ollama, LM Studio, llama.cpp and vLLM sit behind one window, and a governor sizes memory to your hardware before a model loads.' },
-      { title: 'Kept in order', text: 'The code is split into 122 modules in three layers; the build refuses to finish if a lower layer reaches up into a higher one.' },
+      { title: 'Kept in order', text: 'The code is split into 126 modules in three layers; the build refuses to finish if a lower layer reaches up into a higher one.' },
       { title: 'Memory', text: 'Amber keeps snapshots of a project that you can search by meaning, on a Memory page of its own.' },
       { title: 'Quick to open', text: 'Startup work cut the time to the first frame from 3.5 s to 0.62 s, and typing suggestions run on your own PC too.' },
     ],
@@ -61,9 +61,9 @@ export const PROJECTS = [
     ],
     stats: [
       { value: 78, suffix: ' tok/s', label: 'dense 27B in 20 GB VRAM' },
-      { value: 370, suffix: 'K', label: 'lines of Rust' },
-      { value: 4.0, suffix: 'K', label: 'automated tests', decimals: 1 },
-      { value: 122, suffix: '', label: 'modules, all mapped' },
+      { value: 551, suffix: 'K', label: 'lines of Rust' },
+      { value: 4.6, suffix: 'K', label: 'automated tests', decimals: 1 },
+      { value: 126, suffix: '', label: 'modules, all mapped' },
     ],
     deeper: [
       {
@@ -102,7 +102,7 @@ export const PROJECTS = [
         inside: [
           { title: 'The floor', text: '50 tokens a second is the floor, and it may not be reached by cutting corners: no shrinking memory, no skipped thinking.' },
           { title: 'Up to 78', text: 'The 78 is a best case on a quiet machine; with other work running, the app’s own median has been about 52.' },
-          { title: 'Tested', text: 'About 4,000 automated tests run against the app, and the build checks its own structure every time.' },
+          { title: 'Tested', text: 'About 4,600 automated tests run against the app, and the build checks its own structure every time.' },
           { title: 'A calmer layout', text: 'The window went from 12 unlabelled buttons to a sidebar built around your sessions.' },
         ],
         stats: [
@@ -415,7 +415,7 @@ export const PROJECTS = [
       { value: 13.7, suffix: 'K', label: 'animation frames checked', decimals: 1 },
       { value: 140, suffix: '', label: 'outfit pieces, all in code' },
       { value: 333, suffix: '', label: 'self-tests, no screen needed' },
-      { value: 170.7, suffix: 'K', label: 'lines of Rust', decimals: 1 },
+      { value: 247, suffix: 'K', label: 'lines of Rust' },
     ],
     deeper: [
       {
@@ -472,7 +472,7 @@ export const PROJECTS = [
     tagline: 'Your Spotify library in one small, fast program.',
     kind: 'Desktop music player',
     status: 'Released',
-    version: 'v2.2.3 · source available',
+    version: 'v2.3.29 · source available',
     platform: 'Windows · Rust · Slint',
     music: '“Chill lofi inspired” by omfgdude · CC0',
     tint: '#2fd49a',
@@ -561,7 +561,7 @@ export const PROJECTS = [
     tagline: 'Live streaming where viewers can play, about 10 ms from frame drawn to frame shown.',
     kind: 'Low-latency streaming platform',
     status: 'Live service',
-    version: 'v1.0.17',
+    version: 'v1.0.43',
     platform: 'Python · WebRTC',
     music: '“Ephemera” by Scott Buckley · CC BY 4.0',
     tint: '#ff6a2b',
@@ -591,7 +591,7 @@ export const PROJECTS = [
     stats: [
       { value: 10.3, suffix: ' ms', label: 'a typical frame, drawn to shown', decimals: 1 },
       { value: 14.9, suffix: ' ms', label: '95 in 100 frames within', decimals: 1 },
-      { value: 42, suffix: 'K', label: 'lines of Python in the app' },
+      { value: 46, suffix: 'K', label: 'lines of Python in the app' },
       { value: 14.2, suffix: ' ms', label: 'found in one encoder setting', decimals: 1 },
     ],
     // (each chapter's first figure stays the measured median: the screens' hop stamp multiplies it)
@@ -678,8 +678,8 @@ export const PROJECTS = [
     ],
     stats: [
       { value: 90, suffix: '', label: 'poses proven' },
-      { value: 43, suffix: 'K', label: 'lines of Rust' },
-      { value: 233, suffix: '', label: 'tests' },
+      { value: 57, suffix: 'K', label: 'lines of Rust' },
+      { value: 289, suffix: '', label: 'tests' },
       { value: 9, suffix: '', label: 'code modules' },
     ],
     deeper: [

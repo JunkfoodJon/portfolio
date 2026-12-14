@@ -26,6 +26,22 @@ export const DOPPEL = {
   fonts: { title: ['Audiowide', 400], body: ['Exo 2', 500] },
   // at rest its wash is signal haze, bands rolling up through it like a scan
   wash: { scale: 50, speed: 0.08, flow: [6, 0], warp: 0.6, ripple: 0.25, bands: 0.9, style: 1 },
+  // its wash is a stream in slices, each a little out of step, with its twin's outline beside it
+  washTheme: /* glsl */ `
+void washTheme(vec2 P, vec2 Q, float em, inout float wash, inout float rim, inout float motif, inout vec3 tint) {
+  float c = max(5.0, em * 0.42);
+  float row = floor(Q.y / c), tick = floor(uTime * 1.5 + hash3(vec3(row, 3.0, 1.0)) * 7.0);
+  float slip = (hash3(vec3(row, tick, 5.0)) - 0.5) * em * 2.4;
+  vec2 at = P + vec2(slip, (row + 0.5) * c - Q.y);
+  float on = smoothstep(0.08, 0.11, washAt(at));
+  float twin = smoothstep(0.08, 0.11, washAt(at - vec2(slip * 2.0 + em * 0.7, 0.0)));
+  wash = on;
+  rim = 0.0;
+  float line = step(fract(Q.y / c), 2.0 / c);
+  motif = max(twin * (1.0 - on) * 0.9, on * line * 0.35);
+  tint = uPal[on > 0.5 ? 1 : 3];
+}
+`,
 
   // portal / medal: [x, y, r, aspect] — r is the half height, r·aspect the half width
   plates: [

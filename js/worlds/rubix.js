@@ -29,6 +29,21 @@ export const RUBIX = {
   fonts: { title: ['Big Shoulders Stencil', 700], body: ['Chakra Petch', 400] },
   // at rest its wash is an oil sheen: the film's colours sliding round in fine fringes
   wash: { scale: 70, speed: 0.05, warp: 1.4, ripple: 0.15, bands: 6, sheen: 1 },
+  // its wash is cut into bricks: square tiles with a seam between and a stud on each
+  washTheme: /* glsl */ `
+void washTheme(vec2 P, vec2 Q, float em, inout float wash, inout float rim, inout float motif, inout vec3 tint) {
+  float c = em * 0.95;
+  vec2 id = floor(Q / c), f = fract(Q / c) - 0.5;
+  float on = smoothstep(0.07, 0.12, washAt(P + (id + 0.5) * c - Q));
+  float e = max(abs(f.x), abs(f.y));
+  wash = on * (1.0 - smoothstep(0.43, 0.47, e));
+  rim = 0.0;
+  float bevel = smoothstep(0.34, 0.40, e) * (1.0 - smoothstep(0.42, 0.45, e)) * step(0.0, f.y - f.x);
+  float stud = 1.0 - smoothstep(0.02, 0.05, abs(length(f) - 0.2));
+  motif = on * (0.8 * bevel + 0.35 * stud);
+  tint = uPal[hash3(vec3(id, 2.0)) > 0.8 ? 3 : 1];
+}
+`,
 
   // portal / medal: [x, y, r] circles or [x, y, r, aspect] rectangles, in the plate's own units
   plates: [

@@ -86,6 +86,8 @@ const FACES = {
 export const fontsReady = Promise.all(Object.entries(FACES).flatMap(([family, files]) => files.map(([file, weight]) =>
   new FontFace(family, `url(vendor/fonts/${file}.ttf)`, { weight }).load().then((f) => document.fonts.add(f))))).catch(() => {});
 const MAX_LEVELS = 3;
+const TALL_WRAP = 0.8;                      // plate units: the widest a paragraph runs on a portrait screen
+const tallScreen = () => window.innerWidth < window.innerHeight * 0.8;
 const MAX_VERDICTS = 32;                    // judged words a drawing may carry to the shader (see _judged)
 const MIN_BODY = 0.023;                     // plate units: the smallest wrapped text a plate may set
 const MIN_LABEL = 0.018;                    // … and the smallest single line (labels, credits, arcs)
@@ -117,6 +119,7 @@ export class World {
     this.homes = [];
     this.levels = [];
     this.loops = 0;
+    this._tall = tallScreen();                // (words are wrapped for it: see resized)
     this._laid = new Map();                   // face → its chain and laid-out words (prelayout)
     this.shown = new Map();                   // plate depth n → (inscription → time it started arriving)
     this.seenAt = new Map();                  // plate depth n → time it came into view (the shader's uAge)
@@ -164,6 +167,15 @@ export class World {
     if (!L) { L = this._chain(WORLDS[PROJECTS[i].id], i); this._laid.set(i, L); }
     return L;
   }
+
+  /** Lay every world's words out again (their fonts have arrived). */
+  relayout() {
+    this._laid.clear(); this._widths.clear(); this.laidV++;
+    const i = this.project; this.project = -1; this.setProject(i);
+  }
+
+  /** A screen turned between upright and wide wraps its words differently. */
+  resized() { if (tallScreen() !== this._tall) { this._tall = !this._tall; this.relayout(); } }
 
   get N() { return this.def.plates.length; }
 
@@ -299,6 +311,7 @@ export class World {
       const k = minB / it.size;
       it = { ...it, size: minB, w: it.w * k };
     } else if (!it.w && it.size < minL) it = { ...it, size: minL };
+    if (it.w > TALL_WRAP && !it.arc && tallScreen()) it = { ...it, w: TALL_WRAP };   // (held upright, a long line wraps)
     const c = this.ctx, REF = 100;
     let weight = Math.max(it.weight || 400, it.size >= 0.04 ? 300 : 400), track = it.track || 0;   // large figures may be lighter
     let family = FONT, title = false;
@@ -364,6 +377,7 @@ export class World {
     c.clearRect(0, 0, this.SIZE, this.SIZE);
     this.animating = false;
     this.vboxes = [];                                         // (where judged words are drawn: see _judged)
+    this.boxes = [];                                          // where each inscription is, for a tap (see textAt)
     // has the view moved since the last drawing? (then arcs are drawn roughly, see _arc)
     const at = `${this.CX} ${this.CY} ${this.U} ` + levels.map((L) => `${L.k} ${L.s} ${L.cx} ${L.cy}`).join(' ');
     this.moving = at !== this._at; this._at = at; this.rough = false;
@@ -407,6 +421,7 @@ export class World {
         const late = j > 0 ? 3 : 0;
         const vis = smooth(3 + late + 2 * f, 6 + late + 4 * f, seen) * (1 - smooth(260, 460, seen));
         if (vis < 0.01) return;
+        this._box(it, L.k);
         // arriving: the clock starts when it can be read, a beat after the words before it
         let t0 = shown.get(idx);
         if (t0 == null) {
@@ -450,6 +465,39 @@ export class World {
     for (const n of this.shown.keys()) if (!live.has(n)) this.shown.delete(n);
     if ('letterSpacing' in c) c.letterSpacing = '0px';
     c.globalAlpha = 1;
+  }
+
+  /** Note where an inscription sits on plate k of the chain, in global units (a box; an arc's by its letters' sweep). */
+  _box(it, k) {
+    const t = this.T[k], em = it.size;
+    let x0, y0, x1, y1;
+    if (it.arc) {
+      const R = it.arc.r, half = it.widths.reduce((s, w) => s + w + em * it.track, 0) / R / 2;
+      x0 = y0 = Infinity; x1 = y1 = -Infinity;
+      for (let i = 0; i <= 8; i++) {
+        const a = it.arc.a + half * (i / 4 - 1), x = it.x + Math.cos(a) * R, y = it.y + Math.sin(a) * R;
+        x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y);
+      }
+    } else {
+      this.ctx.font = `${it.weight} 100px ${it.family}`;
+      const lines = it.count ? [figure(it.count, 1)] : it.lines, h = lines.length * em * it.lh;
+      const wide = Math.max(...lines.map((l) => this.ctx.measureText(l).width)) / 100 * em * (1 + it.track);
+      const top = it.y + (it.hang ? em * it.lh / 2 : h / 2);
+      x0 = it.x - wide / 2; x1 = it.x + wide / 2; y1 = top; y0 = top - h;
+    }
+    const g = (x, y) => [t.O[0] + x / t.S, t.O[1] + y / t.S];
+    const [gx0, gy0] = g(x0 - em / 2, y0 - em / 2), [gx1, gy1] = g(x1 + em / 2, y1 + em / 2);
+    this.boxes.push({ x0: gx0, y0: gy0, x1: gx1, y1: gy1, em: em / t.S });
+  }
+
+  /** The words nearest a global point, within a fingertip's reach `pad` (the deeper plate wins a tie); or null. */
+  textAt(x, y, pad = 0) {
+    let best = null, near = pad;
+    for (const b of this.boxes || []) {
+      const d = Math.hypot(Math.max(b.x0 - x, 0, x - b.x1), Math.max(b.y0 - y, 0, y - b.y1));
+      if (d <= near) { best = b; near = d; }
+    }
+    return best;
   }
 
   /**
@@ -942,6 +990,7 @@ ${SDF_GLSL}
   // field wobbles a little across a word, and a lattice sized by it would shift cell to cell
   float latticeSize(float w) { return exp2(floor(log2(max(w, 14.0)) * 2.0 + 0.5) * 0.5); }
 ${def.fonts ? `#define PAINT\n${PAINT_GLSL}\n  ${washGlsl(def.wash)}` : ''}
+${def.washTheme ? `#define WASH_THEME\n  // the soft shape of the words' backing at canvas px p, for a world's own cut of it (washTheme)\n  float washAt(vec2 p) { return textureLod(uText, p / uCanvas, 3.0).a; }\n${def.washTheme}` : ''}
 ${def.glsl}
 ${def.verdicts ? /* glsl */ `
   // the judgement on the words here (World._judged): 0 friend, 1 unknown, 2 foe; −1 where none is given
@@ -1068,13 +1117,26 @@ ${ids}
       float rim = smoothstep(0.05, 0.13, h) * (1.0 - smoothstep(0.13, 0.3, h));   // where the pigment dried at the edge
       float grain = noise3(vec3(P / 1.7, 9.1));
       float bloom = smoothstep(0.35, 0.75, n1);                                  // paler pools inside, where water ran back
+      float motif = 0.0;                                                       // a world's own lines on its backing
+      vec3 motifTint = uPal[1];
+#ifdef WASH_THEME
+      // a world's own shape for the backing (Q: the plate's own grid in px, so it holds still on the plate);
+      // right behind the letters the wash stays whatever it was, so every word reads as before
+      float was = wash;
+      washTheme(P, q * V.z * uWall.z * uCanvas * uWf, latticeSize(em), wash, rim, motif, motifTint);
+      wash = max(wash, was * core);
+#endif
       // and a pale outer bleed, so what glows just beyond the wash cannot flood back over the words
       float fringe = smoothstep(0.0, 0.12, textureLod(uText, wUv + wv * 80.0 / uCanvas, 5.0).a + 0.05 * (n1 - 0.5));
+#ifdef WASH_THEME
+      fringe *= 0.35;                                                          // (the soft halo would hide the shape)
+#endif
       clear = (1.0 - wash * (0.965 + 0.03 * rim)) * (1.0 - 0.55 * fringe);
       float bleedA = smoothstep(0.55, 0.8, noise3(vec3(P / 70.0, 2.2))), bleedB = smoothstep(0.6, 0.85, noise3(vec3(P / 60.0, 8.4)));
       vec3 deep = uPal[0] * (1.0 - 0.45 * rim) + uPal[3] * 0.035 * bleedA + uPal[1] * 0.03 * bleedB;
       vec3 wc = mix(vec3(0.0045 + 0.004 * bloom) * (1.0 - 0.6 * rim), deep * (0.85 + 0.3 * bloom), uDepth[lv]);
       washC = wc * wash * (0.75 + 0.5 * grain);
+      washC += mix(vec3(0.085), fullTone(motifTint) * 0.14, uDepth[lv]) * motif * (1.0 - core);
       if (settle > 0.0) {
         // its ripples, where the pigment runs thin (never in the core)
         float band = WASH_STYLE == 1 ? fract((P.y + 24.0 * ww.x) / (WASH_SCALE * WASH_BANDS) - uTime * WASH_SPEED * 3.0)

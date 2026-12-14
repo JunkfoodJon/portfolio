@@ -43,6 +43,9 @@ const OCT         = 4.5;        // D units per... 1/OCT D = one doubling of s
 const D_MAX       = D_CLOSE + Math.log2(S_MAX) / OCT;
 const TAP_PX      = 6, TAP_MS = 450;
 const TAP_TOUCH   = 12;         // a fingertip wanders further than a mouse during a tap
+const READ_AT     = 12;         // px: words smaller than this are zoomed to by a tap on them …
+const READ_MIN    = 14;         // … to at least this size,
+const READ_MAX    = 24;         // … and no larger than this
 const WHEEL_GAIN  = 0.00085;    // D per wheel pixel (a 100px notch ≈ 0.085 of the way to a centred face)
 const WHEEL_CAP   = 240;        // ignore wheel spikes beyond this per event
 const T_WHEEL     = 0.32;       // spring smoothing times, seconds (≈ time to arrive)
@@ -261,7 +264,7 @@ export class Pilot {
     this.worldOn = this.world.has(face);
     this.wall.setProject(this.worldOn ? -1 : face);
     this.world.setProject(this.worldOn ? face : -1);
-    this.u = { x: 0, y: 0 }; this.uv = { x: 0, y: 0 }; this.uT = null;
+    this.u = { x: 0, y: 0 }; this.uv = { x: 0, y: 0 }; this.uT = null; this.freeU = false;
     this.loops = 0; this.plateK = -1; this._uSeen = null; this.wantD = null;
     this._drawn.project = -2;
     this.view = { s: 1, px: 0, py: 0 };
@@ -271,6 +274,7 @@ export class Pilot {
 
   /** Aim the spring at a depth (and, optionally, a wall view); `done` fires once it has settled. */
   _goto(D1, { view = null, smooth = T_ENTER, done = null } = {}) {
+    this.freeU = false;
     this.Dt = Math.min(this._dMax(), Math.max(0, D1));
     this.smoothT = smooth;
     this.goal = { D1: this.Dt, view, done };
@@ -284,6 +288,7 @@ export class Pilot {
    * moving back past the hold lets it go.
    */
   _nudge(dD) {
+    this.freeU = false;
     const from = this.wantD ?? this.Dt, to = from + dD;
     if (this.wantD != null && to > D_HOLD) { this.wantD = Math.min(1, to); return; }
     this.wantD = null;
@@ -340,6 +345,31 @@ export class Pilot {
     this._goto(dFromS(w.homeS(s < w.homeS(k) * 0.97 ? k : k + 1)), { smooth: T_NODE * 2.2 });
   }
 
+  /**
+   * World faces: a tap on words too small to read flies to them, sized to the screen. A block wider than the
+   * screen at a readable size is centred on the tapped spot, to be dragged along. False: not that kind of tap
+   * (nothing there, or it already reads), and the tap does what it always did.
+   */
+  _readAt(ax, ay) {
+    const w = this.world, s = this.view.s, hd = this._extent(), W = window.innerWidth, H = window.innerHeight;
+    const unit = Math.min(0.42 * H, 0.46 * W);                    // screen px per wall unit at s 1 (see _extent)
+    const x = this.view.px + ax / s, y = this.view.py + ay / s;
+    const b = w.textAt(x, y, 8 / (unit * s));
+    if (!b || b.em * s * unit >= READ_AT) return false;
+    const bw = b.x1 - b.x0, bh = b.y1 - b.y0;
+    const fit = Math.min(0.94 * W / (bw * unit), 0.6 * H / (bh * unit), READ_MAX / (b.em * unit));
+    const s1 = Math.min(sFromD(this._dMax()), Math.max(1, fit, READ_MIN / (b.em * unit)));
+    if (s1 < s * 1.15) return false;
+    const half = 0.94 * hd.x / s1;
+    const cx = bw <= 2 * half ? (b.x0 + b.x1) / 2 : Math.min(b.x1 - half, Math.max(b.x0 + half, x));
+    const cy = (b.y0 + b.y1) / 2;
+    this._goto(Math.max(D_CLOSE, dFromS(s1)), { smooth: T_NODE * 1.6 });
+    const c = w.center(s1);
+    this.uT = { x: (cx - c[0]) * s1, y: (cy - c[1]) * s1 - this._lift(s1, hd) };
+    this.freeU = true; this.anchor = null;
+    return true;
+  }
+
   /** World faces: back to this plate's home, else the previous plate's, else out of the face. */
   _worldOut() {
     const w = this.world, s = sFromD(this.D), k = w.index(s);
@@ -363,6 +393,7 @@ export class Pilot {
    * rewind in update); from the whole face, out. Any wheel, key or press takes over at once.
    */
   back() {
+    this.freeU = false;
     if (!(this.worldOn && this.face >= 0)) { this.out(); return; }
     if (this.loops === 0 && this.D <= 1.03) { this._goto(0, { smooth: T_LEAVE }); return; }
     const w = this.world, shift = Math.log2(w.loopS) / OCT;
@@ -473,7 +504,7 @@ export class Pilot {
     }
     const pr = Math.hypot(this.view.px, this.view.py - 0.2);
     if (!this.worldOn && pr > 0.66) { const k = 0.66 / pr; this.view.px *= k; this.view.py = 0.2 + (this.view.py - 0.2) * k; }
-    if (this.anchor && performance.now() - this.lastWheel > 500) this.anchor = null;
+    if (this.anchor && performance.now() - this.lastWheel > 500 && this.pointers.size < 2) this.anchor = null;
 
     // pose
     const w = smooth(0.06, 0.96, Math.min(this.D, 1));
@@ -586,7 +617,7 @@ export class Pilot {
       const [uy, vy] = damp(this.u.y, this.uT.y, this.uv.y, this.smoothT, dt);
       this.u.x = ux; this.u.y = uy; this.uv.x = vx; this.uv.y = vy;
       if (Math.hypot(ux - this.uT.x, uy - this.uT.y) < 1e-3) this.uT = null;
-    } else if (!panning && !this.anchor) {
+    } else if (!panning && !this.anchor && !this.freeU) {
       const k = Math.exp(-dD * 5);                       // zooming (keys, clicks) draws you back onto the path
       this.u.x *= k; this.u.y *= k;
     }
@@ -601,6 +632,11 @@ export class Pilot {
     const pin = () => {
       if (!this.anchor || this.D < D_CLOSE) return;
       const A = this.anchor;
+      if (A.exact) {                                   // two fingers: what is between them stays between them
+        const c = w.center(s);
+        this.u.x = (A.wx - c[0]) * s - A.ax; this.u.y = (A.wy - c[1]) * s - A.ay - this._lift(s, hd);
+        return;
+      }
       if (!A.u0) A.u0 = { x: this.u.x, y: this.u.y };
       const f = 0.85 * (1 - Math.pow(Math.min(1, (A.sA || s) / s), 0.5));
       this.u.x = A.u0.x + (A.ax - A.u0.x) * f; this.u.y = A.u0.y + (A.ay - A.u0.y) * f;
@@ -609,7 +645,7 @@ export class Pilot {
     // while the zoom moves, the hand's offset is drawn toward keeping the next portal near the middle
     // of the screen, only as fast as the zoom itself goes, so it can never jump; at rest it is free
     const keep = () => {
-      if (this.D < D_CLOSE || panning || dD < 1e-6) return;
+      if (this.D < D_CLOSE || panning || this.freeU || dD < 1e-6) return;
       const k = w.index(s), t = w.T[k], P = w.def.plates[t.id].portal;
       const px = t.O[0] + P[0] / t.S, py = t.O[1] + P[1] / t.S, [vx, vy] = at();
       const ex = 0.7 * hd.x / s, ey = 0.7 * hd.y / s, f = 1 - Math.exp(-dD * 8);
@@ -629,7 +665,7 @@ export class Pilot {
     // the rules above set where the hand's offset should be; the offset itself glides there, so a
     // rule that changes its mind (a new plate's portal, a released anchor) never jolts the view
     const glide = () => {
-      if (this._uSeen && !panning) {
+      if (this._uSeen && !panning && !this.freeU) {     // (a hand-chosen view goes straight there)
         const k = 1 - Math.exp(-dt * 14);
         this.u.x = this._uSeen.x + (this.u.x - this._uSeen.x) * k;
         this.u.y = this._uSeen.y + (this.u.y - this._uSeen.y) * k;
@@ -766,6 +802,7 @@ export class Pilot {
     if (this.pointers.size === 2) {
       const [a, b] = [...this.pointers.values()];
       this.pinch0 = Math.hypot(a.x - b.x, a.y - b.y);
+      this.anchor = null;
       this.mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
       this.twoTap = performance.now() - this.downAt < TAP_MS ? { t0: this.downAt } : null;
       this.drag = null;
@@ -798,11 +835,13 @@ export class Pilot {
       const d = Math.hypot(a.x - b.x, a.y - b.y), mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
       if (this.pinch0 > 0) {
         this.goal = null; this.smoothT = T_WHEEL;
-        this._nudge(Math.log(d / this.pinch0) * 0.55);
+        const inside = this.worldOn && this.face >= 0 && this.D >= D_CLOSE - 0.05;
+        this._nudge(inside ? Math.log2(d / this.pinch0) / OCT : Math.log(d / this.pinch0) * 0.55);
+        if (inside) this._pinchHold(mx, my);
         this.uT = null; this.leaving = false; this.rewind = null;
         this.lastWheel = performance.now();
         this.pinch0 = d;
-        if (this.D >= 0.97 && this.mid && (mx !== this.mid.x || my !== this.mid.y)) { this._pan(mx - this.mid.x, my - this.mid.y); this.panT = performance.now(); }
+        if (!inside && this.D >= 0.97 && this.mid && (mx !== this.mid.x || my !== this.mid.y)) { this._pan(mx - this.mid.x, my - this.mid.y); this.panT = performance.now(); }
         this.idle = 0;
       }
       this.mid = { x: mx, y: my };
@@ -843,12 +882,23 @@ export class Pilot {
     }
   }
 
+  /** Pin the point of the picture that was under the fingers' midpoint to where the midpoint is now. */
+  _pinchHold(mx, my) {
+    this.freeU = true;
+    const hit = this.crystal.pick(mx, my);
+    if (!hit || hit.face !== this.face) return;
+    const [ax, ay] = this._wallXY(hit), s = this.view.s;
+    const last = this.anchor?.exact ? this.anchor : null;
+    this.anchor = { exact: true, ax, ay, wx: last ? last.wx : this.view.px + ax / s, wy: last ? last.wy : this.view.py + ay / s };
+  }
+
   /** Move the view with the hand by (dx, dy) screen px: a world's hand offset, else the wall's pan. */
   _pan(dx, dy) {
     if (this.face < 0) return;
     const wpp = this.crystal.worldPerPx(this._camZ(this.D)) / 0.8165;   // wall units per px at s = 1
     if (this.worldOn) {
       this.u.x -= dx * wpp; this.u.y += dy * wpp;          // the offset is in screen terms: it survives the zoom
+      this.anchor = null;
       this.uT = null;
     } else {
       this.view.px -= (dx * wpp) / this.view.s;
@@ -893,7 +943,10 @@ export class Pilot {
     if (this.D < 0.5) {
       if (hit) this.enter(hit.face);
     } else {
-      if (hit && hit.face === this.face && this.worldOn) this.worldNext();
+      if (hit && hit.face === this.face && this.worldOn) {
+        const [ax, ay] = this._wallXY(hit);
+        if (!this._readAt(ax, ay)) this.worldNext();
+      }
       else if (hit && hit.face === this.face) {
         const [ax, ay] = this._wallXY(hit);
         const node = this.wall.hit(ax, ay, this.view);
