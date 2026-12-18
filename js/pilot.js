@@ -344,6 +344,18 @@ export class Pilot {
     };
   }
 
+  /**
+   * World faces, in a side's last chapter, while the side after it is not yet ready: the depth the zoom waits at,
+   * where that side's plate would just begin to show in the last portal (see _fallView), else null. Past it the
+   * zoom would wrap into this side's first chapter again instead of falling into the next side.
+   */
+  _fallWait() {
+    if (!this.worldOn || this.face < 0 || this.rewind) return null;
+    const w = this.world, next = (this.face + 1) % PROJECTS.length;
+    if ((this.loops + 1) % w.chapters !== 0 || !w.has(next) || this.ready(next)) return null;
+    return dFromS(Math.min(0.3 * w.loopS, 0.9 * w.homeS(w.N)));
+  }
+
   /** Aim the spring at a depth (and, optionally, a wall view); `done` fires once it has settled. */
   _goto(D1, { view = null, smooth = T_ENTER, done = null } = {}) {
     this.freeU = false;
@@ -535,8 +547,13 @@ export class Pilot {
       if (held && this.Dt > D_HOLD) { this.wantD = Math.min(1, Math.max(this.wantD ?? 0, this.Dt)); this.Dt = D_HOLD; }
       else if (!held && this.wantD != null) { if (this.face >= 0 && this.Dt >= D_HOLD - 1e-3) this.Dt = Math.max(this.Dt, this.wantD); this.wantD = null; }
       else if (held && this.Dt < D_HOLD - 1e-3) this.wantD = null;
+      // the end of a side's last chapter is the next side's first plate: while that side is not ready (its fonts
+      // in, its program compiled) the zoom stops short of it, where it would come round into this side again
+      const wait = this._fallWait();
+      if (wait != null && this.Dt > wait) this.Dt = wait;
       cr.setWaiting(held && this.D > 0.05 ? this.face : -1);
-      this.holding = held && this.wantD != null && this.D > D_HOLD - 0.02 ? this.face : -1;
+      this.holding = held && this.wantD != null && this.D > D_HOLD - 0.02 ? this.face
+        : wait != null && this.D > wait - 0.02 ? (this.face + 1) % PROJECTS.length : -1;
       const [d, v] = damp(this.D, this.Dt, this.Dv, this.smoothT, dt);
       this.D = d; this.Dv = v;
       let panSettled = true;
@@ -777,9 +794,10 @@ export class Pilot {
       if (this.anchor.sA) this.anchor.sA *= k;
     };
     const O = w.loopO, S = w.loopS;
-    // after a side's last chapter comes the next side (once that one is compiled and lettered); else it loops on
+    // after a side's last chapter comes the next side (once that one is compiled and lettered: its fonts are fetched
+    // from the moment this side is entered, and the zoom waits for it, see _fallWait)
     const next = (this.face + 1) % PROJECTS.length, last = (this.loops + 1) % w.chapters === 0;
-    if (last) w.loadFonts(next);
+    w.loadFonts(next);
     const canFall = w.has(next) && this.ready(next);
     if (canFall && last && s >= w.homeS(w.N) * 0.999) {
       this._fallInto(next, at(), s);
